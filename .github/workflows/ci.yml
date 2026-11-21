@@ -1,0 +1,92 @@
+# Copyright 2026 ZTE Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+# riscv-scan 扫描器冒烟测试：安装依赖后对一个内置的最小样例工程
+# 跑完整扫描，校验 scan_result.json 可产出且结构自洽。
+# （riscv-migrate / riscv-verify 需要工具链与 QEMU 运行时资产，
+#  由脚本按需下载，不适合作为无状态 CI 的一部分，故不在此运行。）
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  riscv-scan-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: riscv-scan/scripts/requirements.txt
+
+      - name: Install scanner dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r riscv-scan/scripts/requirements.txt
+
+      - name: Build minimal sample project
+        run: |
+          mkdir -p /tmp/sample/src/x86 /tmp/sample/src/arm
+          cat > /tmp/sample/src/x86/kernel_x86.c <<'EOF'
+          #include <immintrin.h>
+          void add_f32(float *a, float *b, float *out, int n) {
+              __m128 va = _mm_loadu_ps(a);
+              __m128 vb = _mm_loadu_ps(b);
+              _mm_storeu_ps(out, _mm_add_ps(va, vb));
+              (void)n;
+          }
+          EOF
+          cat > /tmp/sample/src/arm/kernel_arm.c <<'EOF'
+          #include <arm_neon.h>
+          void add_f32_neon(float *a, float *b, float *out, int n) {
+              float32x4_t va = vld1q_f32(a);
+              float32x4_t vb = vld1q_f32(b);
+              vst1q_f32(out, vaddq_f32(va, vb));
+              (void)n;
+          }
+          EOF
+          cat > /tmp/sample/Makefile <<'EOF'
+          ARCH ?= x86_64
+          ifeq ($(ARCH),x86_64)
+          CFLAGS += -mavx2
+          SRC += src/x86/kernel_x86.c
+          else ifeq ($(ARCH),aarch64)
+          CFLAGS += -march=armv8-a+simd
+          SRC += src/arm/kernel_arm.c
+          endif
+          EOF
+
+      - name: Run riscv-scan on sample
+        run: |
+          bash riscv-scan/scripts/run_scan.sh /tmp/sample -o /tmp/sample/scan_result.json
+
+      - name: Validate scan_result.json structure
+        run: |
+          python - <<'EOF'
+          import json
+          # 实际输出 schema 见 riscv_scan.py：target / *_count / suggestion_class
+          # / missing_class / warnings；参考结构见 tests/expected_scan_result.sample.json
+          result = json.load(open('/tmp/sample/scan_result.json'))
+          for key in ('target', 'suggestion_class_count', 'missing_class_count',
+                      'suggestion_class', 'missing_class', 'warnings'):
+              assert key in result, f'missing key: {key}'
+          assert result['target'] == '/tmp/sample'
+          assert result['suggestion_class_count'] == len(result['suggestion_class'])
+          assert result['missing_class_count'] == len(result['missing_class'])
+          # 样例工程包含 x86 intrinsic + ARM NEON 源文件 + Makefile 架构分支，
+          # 扫描器至少应命中一条架构相关建议
+          assert result['suggestion_class_count'] > 0, 'no findings on sample project'
+          text = json.dumps(result, ensure_ascii=False)
+          assert any(tok in text for tok in ('x86', 'arm', 'aarch64', 'avx', 'neon')), \
+              'no architecture-specific findings in result'
+          print('scan_result.json structure OK; suggestion entries:',
+                result['suggestion_class_count'])
+          EOF

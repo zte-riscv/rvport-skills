@@ -1,7 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Rust 源码扫描（对齐 server/plugin/codemig/solver/rust_source_code_solver.py）。
+"""Rust 源码扫描（提取自上游内部实现）。
 
 tree-sitter 解析 .rs：
 - use core::arch::xxx / std::arch::xxx 架构模块导入

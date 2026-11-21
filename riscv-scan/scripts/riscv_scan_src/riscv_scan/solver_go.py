@@ -1,7 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Go 源码扫描（对齐 server/plugin/codemig/solver/go_source_code_solver.py）。
+"""Go 源码扫描（提取自上游内部实现）。
 
 - //go:build / // +build 静态构建标签（含架构、不含 riscv64）
 - tree-sitter 分析 runtime.GOARCH 的 if/switch/赋值/常量判断

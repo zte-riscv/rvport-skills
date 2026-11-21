@@ -1,7 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""shell 脚本扫描（对齐 server/plugin/codemig/solver/shell_source_code_solver.py）。
+"""shell 脚本扫描（提取自上游内部实现）。
 
 两步：
 1. CaseBlockProcessor：`case "$(uname -m)"` / `case "$ARCH"` 块——含 riscv

@@ -1,7 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""共享常量与工具（对齐 server/plugin/codemig/codemig_common/codemig_common_utils.py）。
+"""共享常量与工具（提取自上游内部实现）。
 
 只保留扫描链路用到的部分，剔除数据库 / 路径配置等 Web 服务依赖。
 """

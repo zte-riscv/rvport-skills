@@ -1,7 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""GoReleaser yml 扫描（对齐 server/plugin/codemig/solver/go_releaser_yml_solver.py）。
+"""GoReleaser yml 扫描（提取自上游内部实现）。
 
 检查 goarch: 架构列表块是否包含 riscv64/riscv。
 """

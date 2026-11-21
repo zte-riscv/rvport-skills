@@ -1,9 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""扫描编排（对齐 server/plugin/codemig/main/codemig_processor.py 与
-server/plugin/codemig/codemig_task_manager/codemig_task.py 的目录遍历，
-以及 C_sencond_processor.py 的跨 solver 行包含去重）。
+"""扫描编排（提取自上游内部实现的目录遍历与跨 solver 行包含去重逻辑）。
 """
 import os
 from collections import defaultdict
@@ -50,7 +48,7 @@ MY_SOLVERS = [
 
 
 def advise(solver_type):
-    """跨 solver 命中时的附加建议文本（对齐 C_sencond_processor.advise）。"""
+    """跨 solver 命中时的附加建议文本（上游实现的跨 solver 建议文本）。"""
     return '仿照其他架构替换相关实现\n'
 
 

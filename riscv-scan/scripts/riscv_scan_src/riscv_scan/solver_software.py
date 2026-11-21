@@ -1,7 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""二进制库文件扫描（对齐 server/plugin/codemig/solver/software_solver.py）。
+"""二进制库文件扫描（提取自上游内部实现）。
 
 调用 file 命令检查 .so/.dll 的目标架构，非 riscv64 报条目。
 """

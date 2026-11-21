@@ -1,7 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Java 源码扫描（对齐 server/plugin/codemig/solver/java_source_code_solver.py）。
+"""Java 源码扫描（提取自上游内部实现）。
 
 正则匹配 JNI 本地库加载：System.load/loadLibrary、Runtime.getRuntime()。
 """

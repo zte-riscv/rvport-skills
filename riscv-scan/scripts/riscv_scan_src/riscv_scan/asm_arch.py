@@ -1,7 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""架构关键字检测（对齐 server/plugin/codemig/main/detect_arch/）。
+"""架构关键字检测（对齐 main/detect_arch/）。
 
 从 riscv.opcode / aarch64.opcode / x86_64.opcode 数据文件加载指令集，
 按「RISC-V 独有指令」判定一段汇编是否已经是 RISC-V 实现。

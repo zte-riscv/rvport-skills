@@ -1,7 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Cargo.toml / config.toml 扫描（对齐 server/plugin/codemig/solver/rust_toml_solver.py）。
+"""Cargo.toml / config.toml 扫描（提取自上游内部实现）。
 
 tomlkit 解析：[target.'cfg(...)'] 架构条件段（复用 Rust 的 cfg 表达式解析）、
 build.rustflags 的 target-feature、build.target 列表。

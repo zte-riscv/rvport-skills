@@ -7,7 +7,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """riscv_scan — 最小可运行的 RISC-V 迁移扫描工程入口。
 
-从 zf-eco-tool 后端 server/plugin/codemig 提取的基础扫描链路
+从内部迁移服务后端提取的基础扫描链路
 （10 个 solver + 缺失架构目录/文件检测），去除 Web/DB/AI 依赖。
 
 用法:

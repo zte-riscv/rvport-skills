@@ -1,7 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Python 源码扫描（对齐 server/plugin/codemig/solver/python_source_code_solver.py）。
+"""Python 源码扫描（提取自上游内部实现）。
 
 tree-sitter 解析 .py 文件：
 - 检测 ctypes/cffi 动态加载 C 库调用（CDLL/LoadLibrary/dlopen）

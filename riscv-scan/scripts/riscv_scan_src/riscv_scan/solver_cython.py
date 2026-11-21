@@ -1,7 +1,7 @@
 # Copyright 2026 ZTE Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Cython .pyx 扫描（对齐 server/plugin/codemig/solver/cython_source_code_solver.py）。"""
+"""Cython .pyx 扫描（提取自上游内部实现）。"""
 import re
 
 from .common import CodeTooLong, SOLVER_TYPE_PYTHON, SOLVER_DESCRIPTIONS
