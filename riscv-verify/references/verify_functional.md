@@ -111,6 +111,7 @@ X86_CC    := $(shell command -v gcc 2>/dev/null)
 ARM_CC    := $(shell command -v aarch64-buildroot-linux-gnu-gcc 2>/dev/null || command -v aarch64-linux-gnu-gcc-14 2>/dev/null || command -v aarch64-linux-gnu-gcc 2>/dev/null)
 
 MARCH := rv64gcv_zbb_zbc_zbkb_zvbb_zvbc_zvkb_zvksed_zvkned_zvksh_zvknha_zvkt  # ← 沿用 migrate 值
+# 平台模式（RvPort 执行器镜像）下 MARCH 固定为 rv64gcv（见 SKILL.md「平台运行模式」）；本行长串仅交互式适用
 MABI  := lp64d
 CFLAGS_RISCV := -O2 -march=$(MARCH) -mabi=$(MABI) -static
 

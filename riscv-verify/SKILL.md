@@ -29,6 +29,97 @@ description: RISC-V 迁移第三步（功能验证收口）。前置=riscv-migra
 - JSON schema 不一致时自主修补（缺 `status`/`marking` 的条目补默认值 `TODO`/`""`，保留缩进）。
 - 存在未完成条目（`TODO`/`START`）而用户仍要求验证时：视为部分验证，受限范围写入最终摘要。
 
+## 平台运行模式（RvPort 无人值守）
+
+> 本章为**叠加条款**：激活判定命中时，本章约束覆盖正文对应条款（冲突处以本章为准）；未命中时按正文执行，交互式正文不因本章改变。
+
+### 激活判定
+
+容器内存在 `/app/input/scan_result.json` 即进入平台模式（RvPort AI 迁移执行器工作区）。此时：
+
+- `project_root` = `/app/source`（迁移后工程根）；
+- `${RISCV_SKILLS_ROOT}` = `/root/.pi/agent/skills`（技能随执行器镜像内置）；
+- 输入/输出通道与读写边界见下表。
+
+### 工作区布局与读写边界
+
+| 路径 | 语义 | 读写 |
+| ---- | ---- | ---- |
+| `/app/source/` | 工程根（project_root） | 可写；**唯一合法写操作 = 迁移缺陷最小修复**（见「失败分流边界」） |
+| `/app/input/` | 平台输入（`scan_result.json` 等） | **只读** |
+| `/app/baseline/` | 迁移前基线（只读参照，兜底对拍可用；可能不挂载） | 只读 |
+| `/app/output/` | 平台产物通道（验证产物、结论文件、marking 副本） | 可写 |
+| `/app/.prompt.txt` | 任务提示词 | 只读 |
+
+**marking 写回通道**：读取 `/app/input/scan_result.json`，按正文 4.5 更新 marking 后，将**完整更新副本**写 `/app/output/scan_result.json`（不回改 input；不改 `target` / `suggestion_class_count` / `missing_class_count` 三个顶层字段；条目 `status` 保持 `DONE`）。
+
+**验证产物落位（平台映射）**：正文的 `<project_root>/test/<验证目标名>/` 在平台模式下一律落 **`/app/output/test/<验证目标名>/`**——验证产物脱离工程树，`/app/source/` 内不留任何验证产物；构建目录统一在 `/app/output/test/<验证目标名>/{build,build-cov}/`。「禁写 /tmp」「禁在仓库根留构建目录」与清理规则照旧（每目标最终保留 `report.md` / `coverage.txt` / `run.log` / `build.log`（荐）/ `expected.out`+`actual.out`（兜底路径））。
+
+### 前置条件处理（无人值守：不引导、不提问）
+
+| 输入状态 | 行为 | 最终行 |
+| -------- | ---- | ------ |
+| `/app/input/scan_result.json` 缺失或不可读 | 不代跑、不引导 | `FAIL: SCAN_RESULT_MISSING` |
+| 无任何 `DONE` 条目（全部 `TODO`/`START`，或仅 `NO_WORK_NEEDED`） | 无可验证产物，不代跑迁移 | `FAIL: NO_VERIFIABLE_ENTRIES` |
+| 存在 `DONE` 条目且夹杂 `TODO`/`START`/`PENDING` | **部分验证**：只验 `DONE` 条目；其余进 `verify_result.json` 的 `skipped`（含原因），`partial=true` | `DONE` |
+
+正文的引导类条款（「不代跑，引导用户先运行 riscv-scan/migrate」）与「失败回流」中「问用户一次」条款，在平台模式下按本表执行（不存在可问的用户）。
+
+### 离线环境合同（禁部署脚本、禁网络）
+
+- **禁用** `prepare_verify_env.sh`、`riscv_toolchain_env.sh`、`qemu_static_env.sh`（离线容器内会触发外部下载，必然失败）；
+- **直接使用镜像内置工具链**：`riscv64-linux-gnu-gcc`/`g++`、`qemu-riscv64 -cpu max,vlen=256`、原生 `gcc`（x86 参考侧）、`gcov`、`make`、`cmake`；
+- **禁网禁装包**：不执行 apt/pip/curl/wget；工具链探测顺序沿用 4.4（`riscv64-unknown-linux-gnu-gcc` → `riscv64-linux-gnu-gcc-14` → `riscv64-linux-gnu-gcc`，末级命中镜像内置）；lcov/gcovr 缺失属预期，用 gcov 原始输出生成 `coverage.txt`（正文既有兜底）；
+- **编译参数（平台口径，冻结）**：`-march=rv64gcv -mabi=lp64d`、QEMU `-cpu max,vlen=256`；实际取值如实记录 `report.md` 第 2 节；
+- 「自主运行原则」表中「gcov/lcov 缺失→自主安装」与「工具链/QEMU 不存在→自主调用 prepare_verify_env.sh」两条在平台模式下分别替换为「gcov 原始输出兜底」与「按上方前置条件表输出 FAIL」。
+
+### 零 Subagent
+
+执行器镜像未安装 Subagent 扩展：平台模式**不派发** verify-runner——验证目标 ≤2 个时主 Agent 亲为（正文默认）；>2 个时**逐目标顺序亲为**，不并发。verify-runner 的任务包与返回协议保留为文档参考；主 Agent 按同一验收标准自检（用例统计 + 输出基线 + `coverage.txt` 三类证据核验条款不变）。
+
+### 失败分流边界（平台裁定）
+
+| 分流 | 平台模式行为 |
+| ---- | ------------ |
+| 环境问题 `FIX_IN_PHASE4` | 段内自修**仅限 `/app/output/test/<目标>/` 下验证资产**（qemu 包装脚本、expected 归一化、报告说明）；禁装包；验证资产层面无法解决 → 该目标 `FAILED`（环境原因）计入 `verify_result.json`，不阻塞其他目标 |
+| 迁移缺陷 `REFLOW_TO_PHASE2` | **本 agent 直接最小修复** `/app/source/` 对应源码（最小 diff、只改缺陷点）→ 重跑本目标直至全过；每轮记录修复文件与理由；marking 追加 `验证回流：<原因>，已修复重验通过`；`report.md` 第 4 节记修复文件清单 |
+| 同一目标连续 5 轮修复仍失败 | 停手（不问用户）：该目标标记未解决，最终行 `FAIL: REFLOW-UNRESOLVED: <目标名列表>`；已尝试的修复路径写入 `report.md` 第 4 节 |
+
+**写权限总边界**：对 `/app/source/` 只有一种合法写操作——修复经裁决确认的迁移缺陷；修复文件清单须同时出现在 `report.md` 第 4 节与 `verify_result.json` 的 `reflow.files`。其余任何对工程源码的修改（含「顺手优化」）均属越界。
+
+### 输出合同（平台校验依据）
+
+**stdout 单行合同**（回复最后一行；前文为过程叙述）：
+
+- 全部可验目标通过（含修复后通过）→ `DONE`
+- 前置不满足 → `FAIL: SCAN_RESULT_MISSING` / `FAIL: NO_VERIFIABLE_ENTRIES`
+- 存在未解决迁移缺陷 → `FAIL: REFLOW-UNRESOLVED: <目标名列表>`
+
+**结构化结论文件** `/app/output/verify_result.json`：
+
+```json
+{
+  "status": "PASS | PARTIAL | FAIL",
+  "partial": false,
+  "targets": [
+    {
+      "name": "<验证目标名>",
+      "entries": ["<条目标识>"],
+      "pathMode": "BENCHMARK_HIT | BENCHMARK_MISS",
+      "status": "PASS | FAILED | BLOCKED",
+      "caseStats": { "total": 0, "passed": 0, "failed": 0, "skipped": 0 },
+      "coverage": { "line": 0, "branch": null },
+      "artifacts": ["test/<目标名>/report.md", "test/<目标名>/coverage.txt", "test/<目标名>/run.log"],
+      "reflow": { "repaired": false, "reason": "", "files": [], "rounds": 0 }
+    }
+  ],
+  "skipped": [ { "id": "<条目标识>", "status": "TODO | START | PENDING | NO_WORK_NEEDED", "reason": "" } ],
+  "scanResultUpdated": true
+}
+```
+
+`status` 语义：`PASS`=全部可验目标通过；`PARTIAL`=存在 skipped 但已验目标全过；`FAIL`=存在 FAILED/BLOCKED 目标或前置不满足。`partial=true` 可与 `PASS` 组合（此时最终行仍为 `DONE`）。`artifacts` 使用 `/app/output/` 下相对路径。条目标识沿用条目定位形态（`file_path:行段`；平台接线时映射为其条目 id）。
+
 ## 验证产物落位总则（基准路径与兜底路径都必须遵守）
 
 所有验证产物必须统一落在 `<project_root>/test/<验证目标名>/` 下：
