@@ -107,19 +107,41 @@ python3 ${RISCV_SKILLS_ROOT}/riscv-migrate/scripts/query.py -t search_rvv_vector
 
 - **测试先行**：为**原始 x86/ARM 实现**与**即将编写的 RISC-V 实现**补齐或编写可运行的单元测试（同一行为、可对比输出或 checksum）。无测试不得宣称迁移完成。
 - **新增源文件命名带 `_riscv` 后缀**（与工程约定冲突时在说明里写清）。
-- **算法一致、语义一致**；向量源必须用 **RVV**（汇编或 intrinsic，RVV 1.0），不得把汇编问题退化成纯 C 替代。
+- **算法一致、语义一致**；向量源必须用 **RVV**（汇编或 intrinsic，RVV 1.0），不得把汇编问题退化成纯 C 替代（该约束指向量条目必须**产出 RVV 实现**，不是允许删除通用标量路径——原始实现保留为 `#else` 通用分支，见下条硬性规则）。
 - **实现策略**：默认 RVV 1.0 intrinsic + 编译参数（`-O3`、`__restrict`、`__builtin_assume_aligned`）；intrinsic 表达不出或编不过时降级手写汇编，原因记入 `marking`。
+- **守卫与通用分支（硬性规则）**：凡引入 RVV 分支（intrinsic 或手写向量 asm），必须同时保证**无 V 构建**（`-march=rv64gc`，`__riscv_v_intrinsic` 未定义）下可编译、通用分支可运行：
+  1. **守卫必须含 `__riscv_v_intrinsic`**（如 `#if defined(__riscv) && defined(__riscv_v_intrinsic)`）。**禁止裸 `__riscv` 守卫向量代码**——`__riscv` 在无 V 构建下同样有定义，裸守卫会让 RVV 代码泄漏进无 V 编译，是"部分设备编译不过"的最常见根因；
+  2. **每个 RVV 分支必须有 `#else` 通用分支**，通用分支 = 原始标量 C 实现原样保留（禁止删除原始实现、禁止空壳 / `abort()` / `exit()` 占位）；
+  3. **向量头文件 include 建议受守卫约束**：`<riscv_vector.h>` 放分支内，或 include 行单独用守卫包裹。注意 GCC 14.3 实测无 V 下包含该头文件**不报错**，故这不是可编译性的硬依赖；但不同版本/厂商工具链行为不一，统一守卫可消除差异、语义也更清晰；
+  4. 标准模式：
+     ```c
+     #if defined(__riscv) && defined(__riscv_v_intrinsic)
+         /* RVV 实现 */
+     #else
+         /* 通用标量实现：原始算法原样保留 */
+     #endif
+     ```
 - **状态字段同步**：**主 Agent** 在分派任务前把 `scan_result.json` 中该条目的 `status` 从 `TODO` 改为 `START`；迁移 Subagent 不写 JSON。完成并验证后由主 Agent改为 `DONE` 并填 `marking`。**不要**在源码里写 `// [MIGRATE-*]` 注释。
+
+### 可选模式：双实现 + 分发器（工程要求"无 V 设备也可运行"时）
+
+默认模式（守卫 + `#else`）已保证无 V 构建**可编译**；若工程进一步声明同一份二进制要在有无 V 的 CPU 上都能**运行**，按用户/工程要求启用本模式：
+
+- 组织为 `xxx_scalar()`（原始实现原样保留）+ `xxx_rvv()`（RVV 实现）+ `xxx()` 分发器三段；
+- 分发器两种形态：编译期 `#if defined(__riscv_v_intrinsic)` 二选一；或运行时检测动态分发（`getauxval(AT_HWCAP) & HWCAP_V` 一类，具体 hwcaps 位名以目标内核为准，按 2.3 查库确认）；
+- 运行时分发时 `xxx_rvv()` 所在编译单元仍需 `-march` 含 V——单独加编译参数（拆文件或对目标文件单独设 flags），主工程其余部分保持无 V；此类改动超出单文件条目范围时，按 SKILL.md 依赖分组规则并入同一**串行**任务组并在分组方案中注明；
+- **是否启用由用户/工程要求决定，主 Agent 不得自行升级**；启用后在条目 `marking` 记 `运行时分发：<机制>`。
 
 ### 汇编代码（完整子闭环）
 
 1. 读懂 x86/ARM 语义与边界；设计 RISC-V 寄存器分配、RVV `vl` / mask。
 2. 先查上文**指令映射速查表**，按实现策略编写 `*_riscv` 后缀的汇编或 intrinsic 实现。
 3. **遇到指令/扩展/SEW&LMUL/intrinsic 对应/ABI 约束不确定时**：立即进入 2.3 查库，再继续编码。
+4. 内联汇编 / 向量 asm 若以条件编译分支接入，同样遵守「守卫与通用分支」硬性规则（守卫含 `__riscv_v_intrinsic` + `#else` 通用分支）。
 
 ### 非汇编代码（轻量子流程）
 
-1. **代码适配**：改架构宏/头文件/编译选项使 C/C++ 在 RISC-V 可编译——`#ifdef __x86_64__`/`__ARM_ARCH` 换 `__riscv`；移除 `<immintrin.h>`/`<arm_neon.h>` 等专有头文件；确认字节序/对齐/类型宽度在 RV64（小端、`long`=64-bit）下成立。
+1. **代码适配**：改架构宏/头文件/编译选项使 C/C++ 在 RISC-V 可编译——`#ifdef __x86_64__`/`__ARM_ARCH` 换 `__riscv`；移除 `<immintrin.h>`/`<arm_neon.h>` 等专有头文件；确认字节序/对齐/类型宽度在 RV64（小端、`long`=64-bit）下成立。**注意**：宏分支体内若含向量 intrinsic/asm，守卫与分支结构按「守卫与通用分支」硬性规则处理（加 `__riscv_v_intrinsic` + `#else` 通用分支），此时该条目不再 trivial。
 2. 一般不需要进入 2.3 知识库查询（除非出现指令/intrinsic 信号）。
 3. **先做 trivial 判定**（判据见 SKILL.md 2.1）：改动仅在预处理指令行（`#if*`/`#define`/`#include`）且宏体内无 intrinsic/asm → **免 2.4 验证**（不编译、不跑 QEMU、不写测试），主 Agent 直接置 `DONE`，`marking` 记 `trivial 宏适配：<宏/分支>`；可编译性由同技能 3.x 工程级编译兜底。疑义从重——不确定就照常走 2.4。
 4. 非 trivial 条目进入 2.4 验证。
@@ -168,8 +190,13 @@ python3 ${RISCV_SKILLS_ROOT}/riscv-migrate/scripts/query.py -t search_rvv_vector
 
 1. **按需准备环境**：用 **`qemu-riscv64`** 等 user-static 跑 RISC-V 二进制前，执行 `bash ${RISCV_SKILLS_ROOT}/riscv-migrate/resources/qemu_static_env.sh`，并 **`source ${RISCV_SKILLS_ROOT}/riscv-migrate/resources/env.sh`**。
 2. 分别构建并运行原生与 RISC-V 测试；RISC-V 侧常用 `qemu-riscv64 -cpu max,vlen=<目标VLEN> <bin>`（VLEN 与 A 节 #6 选定的目标 CPU 对应，「VLEN=256 通用目标」为 256；默认 `-cpu max` 的 VLEN=128 与目标不一致，须显式覆盖）。ARM 侧对比可用 `qemu-aarch64 -cpu max <bin>`。
-3. 对比输出；不一致则优先改 RISC-V 侧（或测试/构建脚本）直到一致。浮点输出用容差对比（`rel_err=1e-9`/`abs_err=1e-12` 量级），禁止盲目逐字节 diff——详规见同技能 [build_and_audit.md](build_and_audit.md) 3.3 的浮点对比口径。
-4. **验证通过后必须更新 JSON 字段**（**主 Agent** 执行）：
+3. **无 V 编译检查（守卫兜底，必做）**：对本条目每个改动的 C/C++ 文件，追加一次无 V 完整编译，验证通用分支存在且可编译：
+   ```bash
+   riscv64-unknown-linux-gnu-gcc -O3 -march=rv64gc -mabi=lp64d -c -o /dev/null <changed_file>.c
+   ```
+   `-march=rv64gc` 下 `__riscv_v_intrinsic` 未定义。**实测注意（GCC 14.3）：必须用 `-c` 完整编译，不能用 `-fsyntax-only`**——"argument type 'vint32m1_t' requires the V ISA extension" 这类错误在代码生成阶段才报，`-fsyntax-only` 会漏报。该检查能暴露「守卫未含 `__riscv_v_intrinsic` 致 RVV 代码泄漏进无 V 编译」；**缺 `#else` 通用分支编译器抓不到**（守卫正确时无 V 构建只是跳过分支、编译照常通过），由 2.2.5 Reviewer 分支完整性第 0 项负责。检查失败回流 2.2 按「守卫与通用分支」硬性规则修复后重查。`.S` 纯汇编文件与无法独立编译的文件（仅被 include 的头文件、依赖工程内部生成头等）跳过本检查，由 3.2 工程级批量无 V 扫描兜底。
+4. 对比输出；不一致则优先改 RISC-V 侧（或测试/构建脚本）直到一致。浮点输出用容差对比（`rel_err=1e-9`/`abs_err=1e-12` 量级），禁止盲目逐字节 diff——详规见同技能 [build_and_audit.md](build_and_audit.md) 3.3 的浮点对比口径。
+5. **验证通过后必须更新 JSON 字段**（**主 Agent** 执行）：
    - 把 `scan_result.json` 中该条目的 `status` 从 `START` 改为 `DONE`
    - 同时填写 `marking`（语汇表见 `references/scan_result_protocol.md` 4.4 节）：
      - 正常：`无异常`

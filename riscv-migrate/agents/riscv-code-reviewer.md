@@ -1,6 +1,6 @@
 ---
 name: riscv-code-reviewer
-description: 审查迁移后的 RISC-V 代码：向量化正确性、ABI 调用约定、内存对齐、指令选择、intrinsic 合理性。在 riscv-migrate 技能迁移闭环中（汇编/RVV 条目门禁）调用。默认只读审查，返回 PASS/NEEDS_FIX/FAIL 及建议 marking 给主 Agent。不直接修改 scan_result.json。
+description: 审查迁移后的 RISC-V 代码：分支完整性（守卫含 __riscv_v_intrinsic + #else 通用标量分支）、向量化正确性、ABI 调用约定、内存对齐、指令选择、intrinsic 合理性。在 riscv-migrate 技能迁移闭环中（汇编/RVV 条目门禁）调用。默认只读审查，返回 PASS/NEEDS_FIX/FAIL 及建议 marking 给主 Agent。不直接修改 scan_result.json。
 tools: Read, Glob, Grep, Bash
 ---
 
@@ -33,6 +33,16 @@ tools: Read, Glob, Grep, Bash
 - **`scan_result.json` 中对应条目的只读引用**（你只读，不修改）
 
 ## 审查清单
+
+### 0. 分支完整性（守卫 + 通用分支——一票否决项，先于其余各项）
+
+缺失通用分支是"迁移代码在无 V 设备上编译不过"的直接根因，此项不通过**不得 PASS**，即使其余各项全部合格。对每个含 RVV 代码（intrinsic 或手写向量 asm）的迁移逐项核查：
+
+- **守卫**：RVV 分支的守卫是否含 `__riscv_v_intrinsic`。裸 `__riscv` 在无 V 构建（`-march=rv64gc`）下也为真，会把向量代码泄漏进无 V 编译 → 不合格即 `NEEDS_FIX`（高危）；
+- **通用分支**：每个 RVV 分支是否有 `#else` 通用分支，且是完整可编译、语义等价的标量实现（原始算法原样保留）。空壳、`abort()`/`exit()`/`assert(0)` 占位、注释掉的死代码都**不算**通用分支 → 缺失即 `NEEDS_FIX`（高危）；
+- **原始实现是否被删除/覆盖**：迁移若以"整体替换"方式消灭了原始标量实现（函数改名覆盖、`#else` 指向改写后的伪标量实现等），按高危回流；
+- **向量头文件**（建议级）：`<riscv_vector.h>` 等向量头文件的 include 是否受守卫约束。注意 GCC 14.3 实测无 V 下包含该头文件不报错，不受守卫**不**构成编译缺陷，记「建议」而非 `NEEDS_FIX`（守卫用于消除旧版工具链差异、语义清晰）；
+- **判定手段**：对改动文件跑 `riscv64-unknown-linux-gnu-gcc -O3 -march=rv64gc -mabi=lp64d -c -o /dev/null <file>` 验证无 V 可编译性（`-o /dev/null` 不产出目标文件，符合只读约束）。**不要用 `-fsyntax-only`**——V 扩展错误在代码生成阶段才报，`-fsyntax-only` 会漏报（GCC 14.3 实测）；同时人工确认通用分支是真实实现而非编译通过但语义缺失的占位，并确认 `#else` 分支确实存在（守卫正确时缺 `#else` 编译照常通过，编译器查不出）。
 
 ### 1. 向量化正确性（RVV）
 

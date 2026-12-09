@@ -1,6 +1,6 @@
 ---
 name: riscv-migrate
-description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭环。前置=scan_result.json 已由 riscv-scan 产出（缺失时引导先跑 riscv-scan，不代跑）。迁移段：规划 Subagent 先产出互不重叠任务分组 → 迁移 Subagent 先做必要性分析（误报返回 NO_WORK_NEEDED）再迁移 → 汇编/RVV 条目必过 Reviewer 门禁 → 主 Agent 条目级 QEMU 验证 → 写 DONE + marking。全部条目 DONE 后自动进入验证段（3.x）：完整工程交叉编译 + 并行诊断串行修复（FIX_IN_PHASE3 直接修 / REFLOW_TO_PHASE2 回流条目闭环）+ 产物级 QEMU 对比（-cpu max,vlen=目标VLEN）。向量源默认用 RVV 1.0 intrinsic，intrinsic 表达不出或编不过时降级手写汇编。验证段跑通主流程即迁移完成；迁移后功能验证（benchmark/覆盖率/报告）由 riscv-verify 技能收口。
+description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭环。前置=scan_result.json 已由 riscv-scan 产出（缺失时引导先跑 riscv-scan，不代跑）。迁移段：规划 Subagent 先产出互不重叠任务分组 → 迁移 Subagent 先做必要性分析（误报返回 NO_WORK_NEEDED）再迁移 → 汇编/RVV 条目必过 Reviewer 门禁 → 主 Agent 条目级 QEMU 验证 → 写 DONE + marking。RVV 分支守卫必须含 __riscv_v_intrinsic 且保留 #else 通用标量分支（无 V 可编译，条目级 + 工程级双编译兜底）。全部条目 DONE 后自动进入验证段（3.x）：完整工程交叉编译 + 并行诊断串行修复（FIX_IN_PHASE3 直接修 / REFLOW_TO_PHASE2 回流条目闭环）+ 产物级 QEMU 对比（-cpu max,vlen=目标VLEN）。向量源默认用 RVV 1.0 intrinsic，intrinsic 表达不出或编不过时降级手写汇编。验证段跑通主流程即迁移完成；迁移后功能验证（benchmark/覆盖率/报告）由 riscv-verify 技能收口。
 ---
 
 # RISC-V 条目迁移与工程验证（riscv-migrate）
@@ -123,11 +123,13 @@ description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭
   "requirements": [
     "先做必要性分析：确认误报则不改代码，直接返回 NO_WORK_NEEDED 并附依据",
     "RVV 1.0",
+    "RVV 分支守卫含 __riscv_v_intrinsic 且保留 #else 通用标量分支（原始实现原样保留，无 V 可编译）",
     "补充原始实现与 RISC-V 实现对比测试",
     "涉及指令和扩展时查询知识库"
   ],
   "acceptance": [
     "局部交叉编译通过",
+    "无 V 编译检查通过（-march=rv64gc -c 完整编译，验证守卫与 RVV 不泄漏）",
     "返回知识库 file_path/header_path",
     "不得修改 scan_result.json"
   ]
@@ -181,7 +183,7 @@ description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭
   "task_id": "phase2-src-crc-crc32-c-120-200",
   "phase": "PHASE_2",
   "status": "NO_WORK_NEEDED",
-  "summary": "条目指向的 CRC 分支已含 __riscv 条件编译实现，无需迁移",
+  "summary": "条目指向的 CRC 分支已含 __riscv_v_intrinsic 守卫与通用标量分支，无需迁移",
   "changed_files": [],
   "commands_run": [],
   "tests": [],
@@ -189,8 +191,8 @@ description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭
   "false_positive_justification": {
     "file_path": "/abs/path/project/src/crc/crc32.c",
     "line_range": "120-200",
-    "reason": "该函数已有 #ifdef __riscv 分支并使用 RVV intrinsic，x86 分支在 RV 构建下不参与编译",
-    "evidence": "crc32.c:118 #ifdef __riscv；crc32.c:121-198 为 RVV 实现"
+    "reason": "该函数已有 #if defined(__riscv) && defined(__riscv_v_intrinsic) 守卫的 RVV 分支并保留 #else 通用标量分支，x86 分支在 RV 构建下不参与编译，无 V 构建走通用分支",
+    "evidence": "crc32.c:118 守卫含 __riscv_v_intrinsic；crc32.c:121-198 为 RVV 实现；crc32.c:200-260 #else 通用标量实现"
   },
   "risks": [],
   "blocked_reason": ""
@@ -255,7 +257,7 @@ description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭
 - **判据（满足任一即 trivial）**：
   1. 迁移动作仅为**架构宏判定/宏分支**改动——`#ifdef __x86_64__`/`__ARM_ARCH` 加 `__riscv` 分支或调整条件编译逻辑，不改任何表达式与函数体（典型：MacrosSolver 条目里"给平台判定宏加 riscv 值"）；
   2. 仅**头文件包含调整**（增删 `#include`）或仅**类型/编译选项**适配，不引入新逻辑；
-  3. 已有 `__riscv` 分支的宏——该条目本来就是误报/已适配（应走必要性分析返回 `NO_WORK_NEEDED`，而不是验证）。
+  3. 已有合格 `__riscv` 分支的宏——宏体内无向量 intrinsic/asm，无 V 构建下可编译，该条目本来就是误报/已适配（应走必要性分析返回 `NO_WORK_NEEDED`，而不是验证）。注意：宏分支体内含向量 intrinsic/asm 的**不是** trivial，也不算误报，须按「守卫与通用分支」硬性规则补 `__riscv_v_intrinsic` 守卫 + `#else` 通用分支。
 - **trivial 条目免 2.4 条目级验证**：**不编译、不跑 QEMU、不写测试**。判断依据是宏展开的静态语义（改的只是预处理分支选择，可编译性由本技能 3.x 工程级编译整体兜底）。直接由主 Agent 置 `DONE`，`marking` 写 `trivial 宏适配：<具体宏/分支>`。
 - **判 trivial 的硬约束**：改动**仅在预处理指令行**（`#if*`/`#ifdef`/`#else`/`#elif`/`#endif`/`#define`/`#include`）。凡需要改动任何 C/C++ 语句行（表达式、函数体、类型定义、初始化器），一律不算 trivial，回到普通轻量流程（局部编译 + 2.4 验证）。
 - **疑义从重**：无法确定改动是否仅预处理级 → 按普通轻量流程走（多花一次局部编译，好过漏验证）。宏体内嵌架构相关表达式（如宏展开后是 intrinsic/asm）**不是** trivial，按完整闭环处理。
@@ -265,7 +267,7 @@ description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭
 
 **前置必要性分析（必须先做）**：迁移 Subagent 动手修改任何代码前，先判断条目是否真的需要迁移。若确认为扫描误报，**不改任何代码**，直接返回 `NO_WORK_NEEDED` 并附可核验依据（文件、行号、判断理由）。判断要点：
 
-- 条目指向的代码是否已通过条件编译天然支持 RISC-V（如已有 `__riscv` 分支）；
+- 条目指向的代码是否已通过条件编译天然支持 RISC-V **且分支结构合格**——守卫含 `__riscv_v_intrinsic`（或分支体不含向量 intrinsic/asm，无 V 构建也能编译）。**仅有裸 `__riscv` 守卫的向量分支不算合格**（`__riscv` 在无 V 构建下也有定义），此类条目按需迁移补守卫与通用分支；
 - 是否为死代码、注释掉的代码或不可达平台分支；
 - 是否为跨平台兼容宏（字节序、对齐处理）在 RV 上语义本就等价；
 - 是否为扫描器对普通内置函数或非架构代码的误识别。
@@ -275,7 +277,8 @@ description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭
 **通用要求**（测试先行、`_riscv` 命名、实现策略、状态同步）与**汇编/非汇编/missing_class 子闭环**的完整细则见 [references/code_migrate.md](references/code_migrate.md)。核心实现策略：
 
 - 默认 RVV 1.0 intrinsic + 编译参数（`-O3`、`__restrict`、`__builtin_assume_aligned`）；
-- intrinsic 表达不出（如部分 `Zvk*` intrinsic 在 GCC 14.2 缺失）或编译不过时，降级为手写汇编，原因记入 `marking`。
+- intrinsic 表达不出（如部分 `Zvk*` intrinsic 在 GCC 14.2 缺失）或编译不过时，降级为手写汇编，原因记入 `marking`；
+- **守卫与通用分支（硬性规则）**：凡引入 RVV 分支，守卫必须含 `__riscv_v_intrinsic`（**禁止裸 `__riscv` 守卫向量代码**——无 V 构建下它同样有定义，是部分设备编译不过的最常见根因），且必须保留 `#else` 通用标量分支（原始实现原样保留，禁止空壳/abort 占位）；向量头文件 include 同受守卫约束。完整模式与可选「双实现 + 分发器」模式见 code_migrate.md 2.2。
 
 **状态字段同步**：**主 Agent** 在分派任务前将该条目的 `status` 从 `TODO` 改为 `START`；Subagent 不得修改 `scan_result.json`。
 
@@ -283,6 +286,7 @@ description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭
 
 汇编、inline asm、builtin、RVV intrinsic 等条目的迁移 Subagent 返回 `READY_FOR_REVIEW` 后，主 Agent **必须**召唤 `riscv-code-reviewer` 进行独立审查。Reviewer 只读审查，返回 `PASS`、`NEEDS_FIX` 或 `FAIL`：
 
+- 审查清单**第 0 项为分支完整性**（守卫含 `__riscv_v_intrinsic` + `#else` 通用标量分支，一票否决）——缺失通用分支是"部分设备编译不过"的直接根因，该项不通过不得 PASS，即使其余各项全部合格；
 - `PASS`：主 Agent 进入 2.4 验证。
 - `NEEDS_FIX`：主 Agent 将 Reviewer 发现回流给迁移 Subagent 修复，修复后重新审查。
 - `FAIL`：存在严重架构问题，主 Agent 判定是否缩小任务范围或接管修复。
@@ -297,13 +301,15 @@ description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭
 
 每个**非 trivial** 条目迁移完成后，**主 Agent 必须执行条目级交叉编译 + QEMU 静态运行验证**。不能只凭 Subagent 自述认定完成。完整步骤、浮点容差口径与 VLEN 对齐细则见 [references/code_migrate.md](references/code_migrate.md) 2.4 节。
 
+**无 V 编译检查（必须）**：主 Agent 复核时确认迁移 Subagent 已对每个改动文件跑过 `-march=rv64gc -c`（`-o /dev/null`）无 V 完整编译检查（或自行补跑），验证守卫正确、RVV 代码不泄漏进无 V 编译——该检查在带 V 的 QEMU 验证之外独立成立，失败即回流 2.2。注意 `-fsyntax-only` 会漏报（实测 GCC 14.3），必须完整编译；缺 `#else` 分支编译器抓不到，由 Reviewer 第 0 项负责。
+
 **批量验证（重要提速手段）**：同一任务组的条目由迁移 Subagent 产出**一个**组级测试程序（多个条目的测试用例链接进同一 main，按条目分函数/分节输出），主 Agent 一次编译 + 一次 QEMU 运行 + 一次 diff 完成全组验证；输出不一致时按节定位到具体条目，仅失败条目单独回流。
 
 **通过条件**：编译零错误、输出按口径一致（整数/字节流逐字节一致；浮点在容差内一致）。主 Agent 将该条目从 `START` 改为 `DONE`，并填写 `marking`。
 
 ## 迁移段出口（进入验证段的门禁）
 
-所有条目（含 `missing_class`）`status=DONE`；每个 `DONE` 条目 `marking` 非空；每个条目动手前完成必要性分析（误报条目有可核验依据并经主 Agent 复核）；汇编条目经过 2.3 知识库证据 + 2.2.5 Reviewer 门禁 + 2.4 条目级验证；missing_class 条目已参照 `existing_arch_paths` 补齐并接入构建系统；非 trivial 条目完成架构宏替换并通过主 Agent QEMU 验证；trivial 条目（`marking` 含 `trivial 宏适配`）确无验证记录但改动行均为预处理指令。
+所有条目（含 `missing_class`）`status=DONE`；每个 `DONE` 条目 `marking` 非空；每个条目动手前完成必要性分析（误报条目有可核验依据并经主 Agent 复核）；汇编条目经过 2.3 知识库证据 + 2.2.5 Reviewer 门禁（含分支完整性第 0 项）+ 2.4 条目级验证；missing_class 条目已参照 `existing_arch_paths` 补齐并接入构建系统；非 trivial 条目完成架构宏替换并通过主 Agent QEMU 验证**及无 V 编译检查**；trivial 条目（`marking` 含 `trivial 宏适配`）确无验证记录但改动行均为预处理指令（可编译性由 3.1–3.2 兜底，含无 V 批量扫描）。
 
 **满足后不停留在"迁移完成"，自动进入 3.x 工程级验证**（用户明确叫停验证段才跳过，风险写入摘要）。
 
@@ -338,9 +344,10 @@ description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭
    - `__x86_64__` / `__ARM_ARCH` 等宏残留未替换的，回流迁移段补；
    - 头文件路径、链接库路径、ABI（`lp64d`）等，按工程实际调整。
 4. **`-march` 覆盖所用扩展**；常见起点：`-march=rv64gcv_zbb_zbc_zbkb_zvbb_zvbc_zvkb_zvksed_zvkned_zvksh_zvknha_zvkt -mabi=lp64d`，不够再补。
-5. 若工程要求静态链接，遵守之。
-6. 若任务固定产物名（如 `riscv64_test`），遵守任务说明。
-7. 连续 3 次同类型错误未修复才询问用户（白名单 #3）。
+5. **通用分支无 V 批量扫描（构建修复通过后必做）**：对迁移段全部改动 C/C++ 文件执行 `-march=rv64gc -c`（`-o /dev/null`）无 V 完整编译（细则见 build_and_audit.md 3.2 关键约束 #5；`-fsyntax-only` 会漏报，勿用），验证守卫正确、RVV 代码不泄漏；失败按 `REFLOW_TO_PHASE2` 回流对应条目。本扫描同时兜住 trivial 宏条目与 2.4 跳过的文件。
+6. 若工程要求静态链接，遵守之。
+7. 若任务固定产物名（如 `riscv64_test`），遵守任务说明。
+8. 连续 3 次同类型错误未修复才询问用户（白名单 #3）。
 
 ### 3.2.5 编译错误诊断 Subagent（按需）
 
@@ -391,7 +398,9 @@ description: RISC-V 迁移第二步：条目级迁移 + 工程级验证一体闭
 | 必要性分析确认误报 | 直接 `NO_WORK_NEEDED`，不进入迁移 |
 | 主 Agent 对误报依据存疑 | 退回原 Subagent 补充依据，或另派 Subagent 二次分析 |
 | Reviewer 发现 RVV/ABI 高危问题 | 2.2 修复循环 |
+| Reviewer 分支完整性第 0 项不合格（守卫/通用分支缺失） | 2.2 修复循环（守卫与通用分支硬性规则） |
 | 条目 QEMU 不一致 | 2.2/2.4 修复循环（连续 5 轮不一致才问用户） |
+| 2.4 / 3.2 无 V 编译检查失败（守卫缺 `__riscv_v_intrinsic` / RVV 代码泄漏进无 V 编译） | 2.2 修复循环；3.2 侧按 `REFLOW_TO_PHASE2` 回流 |
 | 3.2 完整编译发现架构迁移遗漏 | 迁移段对应条目（`REFLOW_TO_PHASE2`；状态保持或恢复为 `START`） |
 | 3.2 发现 `__x86_64__`/`__ARM_ARCH` 宏残留 | 回流迁移段补 |
 | 产物输出不一致 | 回流迁移段修复，修复后回到 3.3 复测 |
@@ -417,4 +426,4 @@ Subagent 失败处理（不直接询问用户）：主 Agent 检查任务输入�
 | 15 | 工具链/QEMU 不存在 | 自主调用 `prepare_verify_env.sh` 部署；不要问"要不要装" |
 | 11 | 工程级编译错误处理 | 自主诊断（看错误码）→ 自主修复（装系统包、调 march、追加 include、`-mabi` 切换等）→ 不在中途汇报"修了一个错误要不要继续"（连续 3 次同类型失败才向用户汇报） |
 
-**反模式黑名单（本技能）**："用汇编还是 intrinsic？"（#4）、"测试怎么写？"（#5）、"用什么 -march？"（#7）、"RVV 用什么 LMUL？"（自己按数据宽度算）、"找不到 scan_result.json 怎么办？"（引导先跑 riscv-scan）、"工程里同时有 x86 和 ARM 迁哪个？"（默认都迁）、"编译错了要不要继续修？"（#11）、"工具链没装要不要装？"（#15）、"迁移完了要不要做工程级验证？"（默认自动进入 3.x）。
+**反模式黑名单（本技能）**："用汇编还是 intrinsic？"（#4）、"测试怎么写？"（#5）、"用什么 -march？"（#7）、"RVV 用什么 LMUL？"（自己按数据宽度算）、"要不要留通用分支？"（必留：守卫含 `__riscv_v_intrinsic` + `#else` 通用标量分支，无 V 可编译）、"找不到 scan_result.json 怎么办？"（引导先跑 riscv-scan）、"工程里同时有 x86 和 ARM 迁哪个？"（默认都迁）、"编译错了要不要继续修？"（#11）、"工具链没装要不要装？"（#15）、"迁移完了要不要做工程级验证？"（默认自动进入 3.x）。

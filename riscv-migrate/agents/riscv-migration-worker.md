@@ -1,6 +1,6 @@
 ---
 name: riscv-migration-worker
-description: riscv-migrate 技能迁移 Subagent：执行主 Agent 按规划方案分配的迁移条目。动手前先做必要性分析（确认误报直接返回 NO_WORK_NEEDED + 依据，不改代码），确需迁移才走 分流 → 迁移 → 查库，编写 RISC-V/RVV 实现与对比测试，读 scan_result.json 但不修改。返回 READY_FOR_REVIEW/READY_FOR_VERIFY/NO_WORK_NEEDED 及知识库证据链。不拥有阶段推进权。
+description: riscv-migrate 技能迁移 Subagent：执行主 Agent 按规划方案分配的迁移条目。动手前先做必要性分析（确认误报直接返回 NO_WORK_NEEDED + 依据，不改代码），确需迁移才走 分流 → 迁移 → 查库，编写 RISC-V/RVV 实现与对比测试（RVV 分支守卫必须含 __riscv_v_intrinsic 且保留 #else 通用标量分支），读 scan_result.json 但不修改。返回 READY_FOR_REVIEW/READY_FOR_VERIFY/NO_WORK_NEEDED 及知识库证据链。不拥有阶段推进权。
 tools: Read, Write, Glob, Grep, Bash
 ---
 
@@ -52,12 +52,14 @@ tools: Read, Write, Glob, Grep, Bash
   "requirements": [
     "先做必要性分析：确认误报则不改代码，直接返回 NO_WORK_NEEDED 并附依据",
     "RVV 1.0 intrinsic（默认）；intrinsic 表达不出或编不过时降级手写汇编（原因写入结果）",
+    "RVV 分支守卫含 __riscv_v_intrinsic 且保留 #else 通用标量分支（原始实现原样保留，无 V 可编译）",
     "补充原始实现与 RISC-V 实现对比测试",
     "涉及指令和扩展时先查 code_migrate.md 映射速查表，表内没有再查知识库",
     "编译参数：-march=rv64gcv_zbb_zbc_zbkb_zvbb_zvbc_zvkb_zvksed_zvkned_zvksh_zvknha_zvkt -mabi=lp64d"
   ],
   "acceptance": [
     "局部交叉编译通过（exit code 0）",
+    "无 V 编译检查通过（-march=rv64gc -c 完整编译，验证守卫与 RVV 不泄漏）",
     "返回知识库 file_path/header_path 证据链",
     "不得修改 scan_result.json"
   ]
@@ -70,7 +72,7 @@ tools: Read, Write, Glob, Grep, Bash
 
 判断条目是否真的需要迁移。命中以下任一情形即为**误报**：
 
-- 条目指向的代码已通过条件编译天然支持 RISC-V（如已有 `__riscv` 分支，x86/ARM 分支在 RV 构建下不参与编译）；
+- 条目指向的代码已通过条件编译天然支持 RISC-V **且分支结构合格**：守卫含 `__riscv_v_intrinsic`（或分支体不含向量 intrinsic/asm，即无 V 构建也能编译）。**仅有裸 `__riscv` 守卫的向量分支不算合格**——`__riscv` 在无 V 构建下也有定义，此类条目按需迁移处理（补守卫与通用分支）；
 - 死代码、注释掉的代码或不可达平台分支；
 - 跨平台兼容宏（字节序、对齐处理等）在 RV 上语义本就等价；
 - 扫描器对普通内置函数或非架构代码的误识别。
@@ -103,7 +105,19 @@ tools: Read, Write, Glob, Grep, Bash
 
 - 新增源文件命名带 `_riscv` 后缀（与工程约定冲突时在说明里写清）
 - 算法一致、语义一致
-- **向量源必须用 RVV 1.0**，不允许退化成纯 C 替代
+- **向量源必须用 RVV 1.0**，不允许退化成纯 C 替代——该约束指必须**产出 RVV 实现**，不是允许删除通用标量路径：原始标量实现保留为 `#else` 通用分支，两者并存
+- **守卫与通用分支（硬性规则）**：凡引入 RVV 分支（intrinsic 或手写向量 asm）：
+  - 守卫必须含 `__riscv_v_intrinsic`（如 `#if defined(__riscv) && defined(__riscv_v_intrinsic)`），**禁止裸 `__riscv` 守卫向量代码**（`__riscv` 在无 V 构建下也有定义，裸守卫会让 RVV 代码泄漏进无 V 编译，是部分设备编译不过的最常见根因）
+  - 每个 RVV 分支必须有 `#else` 通用分支，通用分支 = 原始标量算法原样保留（禁止删除原始实现、禁止空壳/abort 占位）
+  - `<riscv_vector.h>` 等向量头文件的 include 建议受守卫约束（放分支内或用守卫包裹 include 行；GCC 14.3 实测无 V 下包含不报错，守卫用于消除工具链差异、语义清晰）
+  - 标准模式：
+    ```c
+    #if defined(__riscv) && defined(__riscv_v_intrinsic)
+        /* RVV 实现 */
+    #else
+        /* 通用标量实现：原始算法原样保留 */
+    #endif
+    ```
 - **实现策略**：
   - 默认：RVV 1.0 intrinsic + 编译参数（`-O3`、`__restrict`、`__builtin_assume_aligned`）；
   - 降级（intrinsic 编不过，如部分 `Zvk*` intrinsic 在 GCC 14.2 缺失；或 intrinsic 表达不出所需指令）→ 手写汇编，原因记入结果 `warnings`。
@@ -114,6 +128,7 @@ tools: Read, Write, Glob, Grep, Bash
 - 读懂 x86/ARM 语义与边界
 - 设计 RISC-V 寄存器分配、RVV `vl` / mask
 - 正确处理 strip-mining 循环和尾部元素
+- 内联汇编 / 向量 asm 若以条件编译分支接入，同样遵守上方「守卫与通用分支」硬性规则
 - **内存序（多线程/原子代码）**：x86 TSO 的隐式序（store 按序可见、store-load 不重排）在 RVWMO 下不成立；依赖这些隐式保证的并发代码必须显式补 `fence rw,rw` 或改用 acquire/release 语义（`lr/sc` 配 `.aq/.rl`），并把补 fence 的位置与理由写入结果 `warnings`
 - `.text` 段内注释只用 `//` 或 `#`（禁行尾 `/* */`，保持汇编文本对下游工具友好）
 
@@ -144,6 +159,13 @@ riscv64-unknown-linux-gnu-gcc -O3 -march=... -mabi=lp64d -c -o riscv.o riscv_imp
 ```
 
 确认 exit code 0。
+
+随后对本条目**每个改动的 C/C++ 文件**追加一次**无 V 编译检查**（验证守卫与 RVV 不泄漏，exit code 必须为 0）：
+```bash
+riscv64-unknown-linux-gnu-gcc -O3 -march=rv64gc -mabi=lp64d -c -o /dev/null <changed_file>.c
+```
+
+`-march=rv64gc` 下 `__riscv_v_intrinsic` 未定义。**必须用 `-c` 完整编译，不能用 `-fsyntax-only`**——V 扩展错误（"argument type requires the V ISA extension" 等）在代码生成阶段才报，`-fsyntax-only` 会漏报（GCC 14.3 实测）。此检查失败说明守卫未含 `__riscv_v_intrinsic`、RVV 代码泄漏进无 V 编译，须按第 4 节「守卫与通用分支」硬性规则修复后重查；缺 `#else` 通用分支编译器抓不到，由 Reviewer 分支完整性第 0 项负责。`.S` 纯汇编文件与无法独立编译的文件（仅被 include 的头文件等）跳过，由工程级验证段的批量无 V 扫描兜底。两项检查的命令与结果都要写入返回结果 `commands_run` / `tests`。
 
 ## 结构化返回（统一返回协议）
 
@@ -209,7 +231,7 @@ riscv64-unknown-linux-gnu-gcc -O3 -march=... -mabi=lp64d -c -o riscv.o riscv_imp
   "task_id": "phase2-src-crc-crc32-c-120-200",
   "phase": "PHASE_2",
   "status": "NO_WORK_NEEDED",
-  "summary": "条目指向的 CRC 分支已含 __riscv 条件编译实现，无需迁移",
+  "summary": "条目指向的 CRC 分支已含 __riscv_v_intrinsic 守卫与通用标量分支，无需迁移",
   "changed_files": [],
   "commands_run": [],
   "tests": [],
@@ -217,8 +239,8 @@ riscv64-unknown-linux-gnu-gcc -O3 -march=... -mabi=lp64d -c -o riscv.o riscv_imp
   "false_positive_justification": {
     "file_path": "/abs/path/project/src/crc/crc32.c",
     "line_range": "120-200",
-    "reason": "该函数已有 #ifdef __riscv 分支并使用 RVV intrinsic，x86 分支在 RV 构建下不参与编译",
-    "evidence": "crc32.c:118 #ifdef __riscv；crc32.c:121-198 为 RVV 实现"
+    "reason": "该函数已有 #if defined(__riscv) && defined(__riscv_v_intrinsic) 守卫的 RVV 分支并保留 #else 通用标量分支，x86 分支在 RV 构建下不参与编译，无 V 构建走通用分支",
+    "evidence": "crc32.c:118 守卫含 __riscv_v_intrinsic；crc32.c:121-198 为 RVV 实现；crc32.c:200-260 #else 通用标量实现"
   },
   "risks": [],
   "warnings": [],

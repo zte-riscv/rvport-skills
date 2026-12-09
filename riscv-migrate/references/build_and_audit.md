@@ -44,9 +44,10 @@ riscv-scan(扫描) → riscv-migrate(条目级迁移 + 条目级 QEMU 验证
    - `__x86_64__` / `__ARM_ARCH` 等宏残留未替换的，回流 migrate 补。
    - 头文件路径、链接库路径、ABI（`lp64d`）等，按工程实际调整。
 4. **`-march` 覆盖所用扩展**；常见起点：`-march=rv64gcv_zbb_zbc_zbkb_zvbb_zvbc_zvkb_zvksed_zvkned_zvksh_zvknha_zvkt -mabi=lp64d`，不够再补。
-5. 若工程要求静态链接，遵守之。
-6. 若任务固定产物名（如 `riscv64_test`），遵守任务说明。
-7. "连续 3 次同类型错误才询问用户"的规则保持不变（见协议 9.2 白名单 #3）。
+5. **通用分支无 V 批量扫描（构建修复通过后必做）**：对迁移段全部改动 C/C++ 文件执行 `riscv64-unknown-linux-gnu-gcc -O3 -march=rv64gc -mabi=lp64d -c -o /dev/null <file>`（C++ 文件用 `g++`），验证无 V 构建（`__riscv_v_intrinsic` 未定义）下守卫正确、RVV 代码不泄漏。**必须 `-c` 完整编译，`-fsyntax-only` 会漏报**（V 扩展错误在代码生成阶段才报，GCC 14.3 实测）；`-I`/`-D` 参数尽量与工程构建一致（从构建日志或构建系统提取）；无法独立编译的文件跳过并记录。失败即「守卫缺 `__riscv_v_intrinsic`、RVV 代码泄漏进无 V 编译」，按 `REFLOW_TO_PHASE2` 回流对应条目补齐；缺 `#else` 通用分支编译扫描抓不到，由 Reviewer 分支完整性第 0 项负责。本扫描同时兜住 trivial 宏条目（迁移段免验证，其改动若引入向量分支在此暴露）。
+6. 若工程要求静态链接，遵守之。
+7. 若任务固定产物名（如 `riscv64_test`），遵守任务说明。
+8. "连续 3 次同类型错误才询问用户"的规则保持不变（见协议 9.2 白名单 #3）。
 
 ### 3.2.5 编译错误诊断 Subagent（按需）
 
