@@ -239,8 +239,10 @@ def validate_reference_rules(data: dict) -> None:
     for diag in data.get("diagnostics", []):
         if diag.get("count", 1) < 1:
             fail(f"diagnostic {diag.get('id')!r}: count 必须 ≥1")
-        if not diag.get("findingIds") and not diag.get("refs"):
-            fail(f"diagnostic {diag.get('id')!r}: 缺 findingIds 与 refs（至少一项关联）")
+        # 上游冻结协议（schema + reference rules）对 diagnostic 关联零强制：
+        # kb-scanner 真实产物存在 findingIds/refs 同时为空的合法条目
+        # （如 assessor.provisional / classifier.unknown-results 等项目级诊断）。
+        # 附加的"至少一项关联"属越权加严，会拒收合法上游产物——不再强制。
 
 
 def validate_static_scope(data: dict) -> None:
