@@ -13,14 +13,18 @@
 | # | 技能 | 目录 | 职责 | 产出 / 门禁 |
 | - | ---- | ---- | ---- | ---------- |
 | 1 | **riscv-scan** | [`riscv-scan/`](riscv-scan/) | 扫描 x86/ARM 工程全部架构相关待迁移点（汇编、intrinsic、架构宏、架构分支源码、缺失架构目录） | `<project_root>/scan_result.json`；JSON 存在、可读、条目盘点清楚 → 可进 migrate |
+| 1.5（可选） | **riscv-enhance-scan** | [`riscv-enhance-scan/`](riscv-enhance-scan/) | **kb-scanner 结果（schemaVersion 2.0）的 AI 增强**：审核每条 finding 的 conclusion 是否被原始证据支撑（verdict `not_needed` / `needs_migration` / `uncertain` / `scope_out` + 逐条说明），补充静态规则覆盖不到的语义级迁移点（x86 寄存器约束内联汇编、CPU 特性探测、TSO 依赖无锁代码、缺失架构变体等），质量问题以结构化 diagnostics 记录。消费 kb-scanner v2 协议（`scan-result.json`，只读），产出 `scan-result-enhanced.json`；原 finding 核心字段不动（审核结论写 `extensions`）。**可跳过——v1 主流程不依赖本技能** | kb-scanner `scan-result.json`（只读）→ `scan-result-enhanced.json` 过 schema + 跨字段规则 + 增强附加规则 |
 | 2 | **riscv-migrate** | [`riscv-migrate/`](riscv-migrate/) | 条目级迁移（2.x）：规划分组 → 必要性分析 → 分流 → 迁移 → 知识库查证 → 条目级 QEMU 验证；**全条目 DONE 后自动进入工程级验证段（3.x）**：完整交叉编译修复 + 产物级 QEMU 对比 | `*_riscv` 源码 + 条目 `TODO→START→DONE` + 可执行产物；产物构建跑通、QEMU 输出一致 → 迁移完成，可进 verify |
 | 3 | **riscv-verify** | [`riscv-verify/`](riscv-verify/) | **迁移后功能验证（4.x）**：探测工程自带 benchmark/测试套件（命中即复用，`BENCHMARK_HIT`）；未命中（`BENCHMARK_MISS`）兜底自建原架构 vs RISC-V 对比测试；两条路径都做 gcov 覆盖率分析（行覆盖 ≥70%）并生成验证报告 | `<project_root>/test/<验证目标名>/{report.md,coverage.txt,run.log}` + 用例统计 + `marking` 验证结论；用例全过（失败已闭环或说明环境理由）→ 验证收口 |
 
-三技能**串行衔接、也可独立调用**（用户只要其中一步时，仍须满足对应入口前置条件）：
+v1 主流程三技能**串行衔接、也可独立调用**（用户只要其中一步时，仍须满足对应入口前置条件）；riscv-enhance-scan 是 kb-scanner v2 产物上的**独立可选支线**，与 v1 主流程互不依赖：
 
 ```text
 riscv-scan ──scan_result.json──▶ riscv-migrate ──全条目 DONE + QEMU 跑通──▶ riscv-verify
 （无前置）                        （前置：scan_result.json 已产出）           （前置：迁移已完成）
+
+kb-scanner ──scan-result.json──▶ riscv-enhance-scan ──scan-result-enhanced.json──▶（独立 v2 支线）
+（前置：kb-scanner 产物）              （可选：AI 审核/补充/完善）
 ```
 
 技能间的**唯一**状态衔接载体是 `<project_root>/scan_result.json`：状态字段语义、门禁链、回流路径、Subagent 返回令牌（冻结值）、共用自主运行条款，一律以 [`riscv-scan/references/scan_result_protocol.md`](riscv-scan/references/scan_result_protocol.md)（三技能内副本字节一致）为跨技能协议权威。
@@ -38,6 +42,12 @@ riscv-skills/
 │   ├── scripts/                  # run_scan.sh + riscv_scan_src/（Python 源码扫描器）
 │   ├── tests/                    # expected_scan_result.sample.json（输出格式参考）
 │   └── references/               # project_scan.md（条目 Schema 唯一权威）等
+├── riscv-enhance-scan/           # 技能 1.5（可选）：kb-scanner v2 结果的 AI 审核/补充/完善
+│   ├── SKILL.md                  # 三段流程、v2 协议遵从规则
+│   ├── agents/                   # riscv-enhance-scan-worker（只读审核/补充）
+│   ├── scripts/                  # validate_enhanced_result.py（主 Agent 门禁校验器）
+│   ├── tests/                    # 夹具 + run_test.sh（冒烟测试：正向 + 11 类负向注入）
+│   └── references/               # enhance_scan.md + protocol/（kb-scanner 协议冻结副本）
 ├── riscv-migrate/                # 技能 2：条目迁移 + 工程级验证
 │   ├── SKILL.md
 │   ├── agents/                   # planner / worker / reviewer / build-diagnoser

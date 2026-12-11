@@ -1,0 +1,662 @@
+{
+  "schemaVersion": "2.0",
+  "scan": {
+    "id": "scan-fixture-001",
+    "tool": {
+      "name": "kb-scanner",
+      "version": "2.0.0"
+    },
+    "scope": {
+      "domain": "c-cpp-x86-to-riscv",
+      "targetArchitecture": "riscv64",
+      "staticAnalysisOnly": true,
+      "compiled": false,
+      "linked": false,
+      "testsExecuted": false
+    },
+    "artifactNames": [
+      "scan-result.json",
+      "scan-report.html",
+      "scan.log"
+    ],
+    "knowledgeSources": [
+      {
+        "id": "ksrc-clang-x86",
+        "kind": "compiler-derived",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ]
+  },
+  "project": {
+    "id": "proj-fixture",
+    "name": "fixture-project",
+    "filesAnalyzed": 12,
+    "status": "partial",
+    "reasonCodes": [
+      "missing_reference"
+    ]
+  },
+  "summary": {
+    "files": 12,
+    "findings": 2,
+    "issues": 1,
+    "hints": 1,
+    "blocking": 0,
+    "portabilityGaps": null,
+    "inactiveOrGuarded": 1,
+    "referenceSources": 1,
+    "references": 2,
+    "countUnit": "finding",
+    "readiness": "x86_only",
+    "status": "partial",
+    "reasonCodes": [
+      "missing_reference"
+    ]
+  },
+  "findings": [
+    {
+      "id": "enh-arch_probe-src-cpu.c-L17-cpuid_vendor",
+      "fact": {
+        "kind": "architecture_probe",
+        "symbol": "__builtin_cpu_supports",
+        "matchedText": "__builtin_cpu_supports(\"avx2\")",
+        "primaryLocation": {
+          "file": "src/cpu.c",
+          "span": {
+            "start": {
+              "line": 17,
+              "column": 12
+            },
+            "end": {
+              "line": 17,
+              "column": 45
+            }
+          },
+          "context": {
+            "status": "complete",
+            "reasonCodes": [],
+            "lines": [
+              {
+                "line": 15,
+                "text": "int has_vec_support(void) {"
+              },
+              {
+                "line": 16,
+                "text": "#if defined(__x86_64__)"
+              },
+              {
+                "line": 17,
+                "text": "    return __builtin_cpu_supports(\"avx2\");"
+              },
+              {
+                "line": 18,
+                "text": "#else"
+              },
+              {
+                "line": 19,
+                "text": "    return 0;"
+              },
+              {
+                "line": 20,
+                "text": "#endif"
+              },
+              {
+                "line": 21,
+                "text": "}"
+              }
+            ],
+            "highlights": [
+              {
+                "line": 17,
+                "startColumn": 12,
+                "endColumn": 45
+              }
+            ],
+            "budget": {
+              "beforeLines": 20,
+              "afterLines": 20,
+              "maxLines": 256,
+              "maxCharacters": 65536,
+              "truncated": false
+            }
+          }
+        },
+        "provenance": [
+          {
+            "kind": "observation",
+            "id": "ob-enh-001",
+            "producer": "riscv-enhance-scan"
+          }
+        ]
+      },
+      "conclusion": {
+        "title": "x86 CPU 特性探测用于运行时函数选择",
+        "severity": "low",
+        "confidence": 0.7,
+        "findingType": "hint",
+        "actionable": true,
+        "blocking": false,
+        "archReachability": "inactive",
+        "status": "partial",
+        "reason": "静态规则未覆盖该探测的下游分发逻辑，RISC-V 侧的等价探测（hwprobe/getauxval）尚未确认",
+        "suggestion": "迁移时确认该探测结果的下游分发逻辑，RISC-V 侧可用 getauxval(AT_HWCAP) 等价实现（具体 hwcaps 位名以目标内核为准）。",
+        "suggestion_en": "Confirm the downstream dispatch driven by this probe when porting; an RISC-V equivalent can use getauxval(AT_HWCAP) (exact hwcaps bit names depend on the target kernel)."
+      },
+      "occurrences": [
+        {
+          "id": "occ-enh-001",
+          "kind": "source",
+          "location": {
+            "file": "src/cpu.c",
+            "span": {
+              "start": {
+                "line": 17,
+                "column": 12
+              },
+              "end": {
+                "line": 17,
+                "column": 45
+              }
+            },
+            "context": {
+              "status": "complete",
+              "reasonCodes": [],
+              "lines": [
+                {
+                  "line": 15,
+                  "text": "int has_vec_support(void) {"
+                },
+                {
+                  "line": 16,
+                  "text": "#if defined(__x86_64__)"
+                },
+                {
+                  "line": 17,
+                  "text": "    return __builtin_cpu_supports(\"avx2\");"
+                }
+              ],
+              "highlights": [
+                {
+                  "line": 17,
+                  "startColumn": 12,
+                  "endColumn": 45
+                }
+              ],
+              "budget": {
+                "beforeLines": 20,
+                "afterLines": 20,
+                "maxLines": 256,
+                "maxCharacters": 65536,
+                "truncated": false
+              }
+            }
+          },
+          "configuration": "x86_64",
+          "selectionStatus": "inactive",
+          "status": "partial",
+          "reasonCodes": [
+            "missing_reference"
+          ],
+          "provenance": [
+            {
+              "kind": "observation",
+              "id": "ob-enh-002",
+              "producer": "riscv-enhance-scan"
+            }
+          ]
+        }
+      ],
+      "primaryOccurrenceId": "occ-enh-001",
+      "evidenceChain": {
+        "status": "partial",
+        "reasonCodes": [
+          "missing_reference"
+        ],
+        "rootStepId": "step-enh-001",
+        "primaryPath": [
+          "step-enh-001"
+        ],
+        "steps": [
+          {
+            "id": "step-enh-001",
+            "kind": "source_evidence",
+            "title": "has_vec_support 中的 CPU 特性探测",
+            "status": "partial",
+            "reason": "仅覆盖探测点本身，下游分发逻辑未追踪",
+            "reasonCodes": [
+              "missing_reference"
+            ],
+            "symbol": "has_vec_support",
+            "source": {
+              "file": "src/cpu.c",
+              "span": {
+                "start": {
+                  "line": 15,
+                  "column": 1
+                },
+                "end": {
+                  "line": 21,
+                  "column": 2
+                }
+              },
+              "context": {
+                "status": "complete",
+                "reasonCodes": [],
+                "lines": [
+                  {
+                    "line": 15,
+                    "text": "int has_vec_support(void) {"
+                  },
+                  {
+                    "line": 16,
+                    "text": "#if defined(__x86_64__)"
+                  },
+                  {
+                    "line": 17,
+                    "text": "    return __builtin_cpu_supports(\"avx2\");"
+                  },
+                  {
+                    "line": 18,
+                    "text": "#else"
+                  },
+                  {
+                    "line": 19,
+                    "text": "    return 0;"
+                  },
+                  {
+                    "line": 20,
+                    "text": "#endif"
+                  },
+                  {
+                    "line": 21,
+                    "text": "}"
+                  }
+                ],
+                "highlights": [
+                  {
+                    "line": 17,
+                    "startColumn": 12,
+                    "endColumn": 45
+                  }
+                ],
+                "budget": {
+                  "beforeLines": 20,
+                  "afterLines": 20,
+                  "maxLines": 256,
+                  "maxCharacters": 65536,
+                  "truncated": false
+                }
+              }
+            },
+            "provenance": [
+              {
+                "kind": "observation",
+                "id": "ob-enh-003",
+                "producer": "riscv-enhance-scan"
+              }
+            ]
+          }
+        ],
+        "edges": [],
+        "breaks": [
+          {
+            "id": "break-enh-001",
+            "status": "partial",
+            "reasonCode": "missing_reference",
+            "stage": "chain-construction",
+            "fromStepId": "step-enh-001",
+            "candidateStepIds": [],
+            "expectedKind": "source_evidence"
+          }
+        ],
+        "impactStepIds": [],
+        "budget": {
+          "maxDepth": 16,
+          "maxVisited": 512,
+          "maxPaths": 64,
+          "visited": 1,
+          "paths": 1,
+          "truncated": false
+        }
+      }
+    },
+    {
+      "id": "find-intrinsic-src-vec.c-L40-_mm256_add_epi32",
+      "fact": {
+        "kind": "intrinsic_call",
+        "symbol": "_mm256_add_epi32",
+        "matchedText": "_mm256_add_epi32(a, b)",
+        "primaryLocation": {
+          "file": "src/vec.c",
+          "span": {
+            "start": {
+              "line": 40,
+              "column": 12
+            },
+            "end": {
+              "line": 40,
+              "column": 34
+            }
+          },
+          "context": {
+            "status": "complete",
+            "reasonCodes": [],
+            "lines": [
+              {
+                "line": 38,
+                "text": "#ifdef __AVX2__"
+              },
+              {
+                "line": 39,
+                "text": "static inline __m256i vadd(__m256i a, __m256i b) {"
+              },
+              {
+                "line": 40,
+                "text": "    return _mm256_add_epi32(a, b);"
+              },
+              {
+                "line": 41,
+                "text": "}"
+              },
+              {
+                "line": 42,
+                "text": "#endif"
+              }
+            ],
+            "highlights": [
+              {
+                "line": 40,
+                "startColumn": 12,
+                "endColumn": 34
+              }
+            ],
+            "budget": {
+              "beforeLines": 20,
+              "afterLines": 20,
+              "maxLines": 256,
+              "maxCharacters": 65536,
+              "truncated": false
+            }
+          }
+        },
+        "provenance": [
+          {
+            "kind": "evidence",
+            "id": "ev-001",
+            "producer": "kb-scanner"
+          }
+        ]
+      },
+      "conclusion": {
+        "title": "AVX2 向量加法调用",
+        "severity": "medium",
+        "confidence": 0.9,
+        "findingType": "issue",
+        "actionable": true,
+        "blocking": false,
+        "archReachability": "unknown",
+        "status": "complete",
+        "reason": "选中路径上的 AVX2 intrinsic 调用，无 RISC-V 等价实现",
+        "suggestion": "用 RVV 1.0 intrinsic 等价实现，如 __riscv_vadd_vv_i32m4。"
+      },
+      "occurrences": [
+        {
+          "id": "occ-001",
+          "kind": "source",
+          "location": {
+            "file": "src/vec.c",
+            "span": {
+              "start": {
+                "line": 40,
+                "column": 12
+              },
+              "end": {
+                "line": 40,
+                "column": 34
+              }
+            },
+            "context": {
+              "status": "complete",
+              "reasonCodes": [],
+              "lines": [
+                {
+                  "line": 38,
+                  "text": "#ifdef __AVX2__"
+                },
+                {
+                  "line": 39,
+                  "text": "static inline __m256i vadd(__m256i a, __m256i b) {"
+                },
+                {
+                  "line": 40,
+                  "text": "    return _mm256_add_epi32(a, b);"
+                }
+              ],
+              "highlights": [
+                {
+                  "line": 40,
+                  "startColumn": 12,
+                  "endColumn": 34
+                }
+              ],
+              "budget": {
+                "beforeLines": 20,
+                "afterLines": 20,
+                "maxLines": 256,
+                "maxCharacters": 65536,
+                "truncated": false
+              }
+            }
+          },
+          "configuration": "AVX2",
+          "selectionStatus": "selected",
+          "status": "complete",
+          "reasonCodes": [],
+          "provenance": [
+            {
+              "kind": "observation",
+              "id": "ob-001",
+              "producer": "kb-scanner"
+            }
+          ]
+        }
+      ],
+      "primaryOccurrenceId": "occ-001",
+      "evidenceChain": {
+        "status": "complete",
+        "reasonCodes": [],
+        "rootStepId": "step-src-001",
+        "primaryPath": [
+          "step-src-001",
+          "step-intr-001"
+        ],
+        "steps": [
+          {
+            "id": "step-src-001",
+            "kind": "source_evidence",
+            "title": "src/vec.c vadd 函数体",
+            "status": "complete",
+            "reason": "命中所在源码区间",
+            "reasonCodes": [],
+            "symbol": "vadd",
+            "source": {
+              "file": "src/vec.c",
+              "span": {
+                "start": {
+                  "line": 39,
+                  "column": 1
+                },
+                "end": {
+                  "line": 41,
+                  "column": 2
+                }
+              },
+              "context": {
+                "status": "complete",
+                "reasonCodes": [],
+                "lines": [
+                  {
+                    "line": 39,
+                    "text": "static inline __m256i vadd(__m256i a, __m256i b) {"
+                  },
+                  {
+                    "line": 40,
+                    "text": "    return _mm256_add_epi32(a, b);"
+                  },
+                  {
+                    "line": 41,
+                    "text": "}"
+                  }
+                ],
+                "highlights": [
+                  {
+                    "line": 40,
+                    "startColumn": 12,
+                    "endColumn": 34
+                  }
+                ],
+                "budget": {
+                  "beforeLines": 20,
+                  "afterLines": 20,
+                  "maxLines": 256,
+                  "maxCharacters": 65536,
+                  "truncated": false
+                }
+              }
+            },
+            "provenance": [
+              {
+                "kind": "evidence",
+                "id": "ev-002",
+                "producer": "kb-scanner"
+              }
+            ]
+          },
+          {
+            "id": "step-intr-001",
+            "kind": "intrinsic_call",
+            "title": "_mm256_add_epi32 调用",
+            "status": "complete",
+            "reason": "命中的 intrinsic",
+            "reasonCodes": [],
+            "symbol": "_mm256_add_epi32",
+            "source": {
+              "file": "src/vec.c",
+              "span": {
+                "start": {
+                  "line": 40,
+                  "column": 12
+                },
+                "end": {
+                  "line": 40,
+                  "column": 34
+                }
+              },
+              "context": {
+                "status": "complete",
+                "reasonCodes": [],
+                "lines": [
+                  {
+                    "line": 40,
+                    "text": "    return _mm256_add_epi32(a, b);"
+                  }
+                ],
+                "highlights": [
+                  {
+                    "line": 40,
+                    "startColumn": 12,
+                    "endColumn": 34
+                  }
+                ],
+                "budget": {
+                  "beforeLines": 20,
+                  "afterLines": 20,
+                  "maxLines": 256,
+                  "maxCharacters": 65536,
+                  "truncated": false
+                }
+              }
+            },
+            "provenance": [
+              {
+                "kind": "observation",
+                "id": "ob-002",
+                "producer": "kb-scanner"
+              }
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-001",
+            "fromStepId": "step-src-001",
+            "toStepId": "step-intr-001",
+            "kind": "contains",
+            "status": "complete",
+            "reasonCodes": [],
+            "provenance": [
+              {
+                "kind": "relation",
+                "id": "rel-001",
+                "producer": "kb-scanner"
+              }
+            ]
+          }
+        ],
+        "breaks": [],
+        "impactStepIds": [],
+        "budget": {
+          "maxDepth": 16,
+          "maxVisited": 512,
+          "maxPaths": 64,
+          "visited": 2,
+          "paths": 1,
+          "truncated": false
+        }
+      },
+      "extensions": {
+        "org.rvport.kb-scanner.enhance-review": {
+          "verdict": "not_needed",
+          "reason_category": "inactive_branch",
+          "evidence": [
+            {
+              "source": "occurrences[0].location",
+              "lines": "38-42",
+              "quote": "#ifdef __AVX2__\n... _mm256_add_epi32 ...\n#endif",
+              "reading": "命中位于 __AVX2__ 分支，riscv64 目标配置不选择该分支"
+            }
+          ],
+          "reviewed_by": "enhance-scan-worker-1",
+          "confidence": "high",
+          "note": ""
+        },
+        "org.rvport.kb-scanner.enhance-merge": {
+          "merged_candidate_ids": [
+            "enh-x86_asm-src-matmul.c-L88-vpshufb_replace"
+          ],
+          "summary": "补充发现：同函数 L88 存在 SSSE3 pshufb 字节重排，与本 intrinsic 属同一迁移单元，一并迁移",
+          "merged_by": "main-agent"
+        }
+      }
+    }
+  ],
+  "diagnostics": [
+    {
+      "id": "enh-diag-001",
+      "code": "enhance.span-drift",
+      "stage": "enhance-refine",
+      "severity": "low",
+      "status": "complete",
+      "reasonCodes": [],
+      "count": 1,
+      "findingIds": [],
+      "refs": [
+        {
+          "kind": "observation",
+          "id": "ob-diag-001",
+          "producer": "riscv-enhance-scan"
+        }
+      ]
+    }
+  ]
+}

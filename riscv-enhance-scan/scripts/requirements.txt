@@ -1,0 +1,5 @@
+# Copyright 2026 ZTE Corporation
+# SPDX-License-Identifier: Apache-2.0
+# riscv-enhance-scan 校验器依赖（validate_enhanced_result.py 的 schema 校验层）。
+# 缺失时校验器会降级跳过 schema 层并给出 WARN，但发布前必须安装补过校验。
+jsonschema>=4.18

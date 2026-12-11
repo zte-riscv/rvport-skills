@@ -3,6 +3,8 @@
 
 # riscv-scan 扫描器冒烟测试：安装依赖后对一个内置的最小样例工程
 # 跑完整扫描，校验 scan_result.json 可产出且结构自洽。
+# riscv-enhance-scan 校验器冒烟测试：纯 Python + jsonschema，无工具链/QEMU
+# 依赖，同属无状态 CI。
 # （riscv-migrate / riscv-verify 需要工具链与 QEMU 运行时资产，
 #  由脚本按需下载，不适合作为无状态 CI 的一部分，故不在此运行。）
 name: ci
@@ -25,7 +27,9 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: riscv-scan/scripts/requirements.txt
+          cache-dependency-path: |
+            riscv-scan/scripts/requirements.txt
+            riscv-enhance-scan/scripts/requirements.txt
 
       - name: Install scanner dependencies
         run: |
@@ -90,3 +94,22 @@ jobs:
           print('scan_result.json structure OK; suggestion entries:',
                 result['suggestion_class_count'])
           EOF
+
+  riscv-enhance-scan-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: riscv-enhance-scan/scripts/requirements.txt
+
+      - name: Install validator dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r riscv-enhance-scan/scripts/requirements.txt
+
+      - name: Run riscv-enhance-scan validator smoke tests
+        run: bash riscv-enhance-scan/tests/run_test.sh

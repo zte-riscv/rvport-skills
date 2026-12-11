@@ -23,15 +23,19 @@ vector extension) and verify the **functional correctness** of the ported code.
 | # | Skill | Directory | Responsibility | Output / Gate |
 | - | ----- | --------- | -------------- | ------------- |
 | 1 | **riscv-scan** | [`riscv-scan/`](riscv-scan/) | Scan an x86/ARM project for all architecture-specific migration points (assembly, intrinsics, architecture macros, architecture-branched source, missing architecture directories) | `<project_root>/scan_result.json`; JSON exists, is readable, entries fully inventoried → ready for migrate |
+| 1.5 (optional) | **riscv-enhance-scan** | [`riscv-enhance-scan/`](riscv-enhance-scan/) | **AI enhancement of kb-scanner results (schemaVersion 2.0)**: audit each finding's conclusion against its raw evidence (verdict `not_needed` / `needs_migration` / `uncertain` / `scope_out` with per-verdict rationale), supplement semantically-level migration points the static rules miss (register-constraint inline asm, CPU-feature probes, TSO-dependent lock-free code, missing arch variants, …), and record quality issues as structured diagnostics. Consumes the kb-scanner v2 protocol (`scan-result.json`, read-only) and emits `scan-result-enhanced.json`; original findings' core fields stay untouched (review verdicts live in `extensions`). **Skippable — the v1 pipeline does not depend on it** | kb-scanner `scan-result.json` (read-only) → `scan-result-enhanced.json` passing schema + reference rules + enhancement rules |
 | 2 | **riscv-migrate** | [`riscv-migrate/`](riscv-migrate/) | Entry-level migration (2.x): plan grouping → necessity analysis → triage → migrate → knowledge-base verification → entry-level QEMU verification; **after all entries are DONE, automatically enters the project-level verification phase (3.x)**: full cross-compilation fixes + artifact-level QEMU comparison | `*_riscv` sources + entry states `TODO→START→DONE` + executable artifacts; artifacts build and QEMU output matches → migration complete, ready for verify |
 | 3 | **riscv-verify** | [`riscv-verify/`](riscv-verify/) | **Post-migration functional verification (4.x)**: probe the project's own benchmarks/test suites (reuse on hit, `BENCHMARK_HIT`); on miss (`BENCHMARK_MISS`), fall back to self-built original-arch vs RISC-V comparison tests; both paths run gcov coverage analysis (line coverage ≥70%) and produce a verification report | `<project_root>/test/<target>/{report.md,coverage.txt,run.log}` + test statistics + `marking` verdicts; all tests pass (failures closed-loop or explained as environmental) → verification concluded |
 
-The three skills **run in sequence but can also be invoked standalone** (when
+The three v1-pipeline skills **run in sequence but can also be invoked standalone** (when
 you only need one step, its entry prerequisites still apply):
 
 ```text
 riscv-scan ──scan_result.json──▶ riscv-migrate ──all entries DONE + QEMU passes──▶ riscv-verify
 (no prerequisite)                (prerequisite: scan_result.json produced)        (prerequisite: migration complete)
+
+kb-scanner ──scan-result.json──▶ riscv-enhance-scan ──scan-result-enhanced.json──▶ (independent v2 lane)
+(prerequisite: kb-scanner product)          (optional AI audit/supplement/refine)
 ```
 
 The **sole** state carrier between skills is `<project_root>/scan_result.json`:
@@ -54,6 +58,12 @@ riscv-skills/
 │   ├── scripts/                  # run_scan.sh + riscv_scan_src/ (Python source scanner)
 │   ├── tests/                    # expected_scan_result.sample.json (output format reference)
 │   └── references/               # project_scan.md (sole authority for the entry schema), etc.
+├── riscv-enhance-scan/           # skill 1.5 (optional): AI audit/supplement/refine of kb-scanner v2 results
+│   ├── SKILL.md                  # three-phase workflow, v2 protocol conformance rules
+│   ├── agents/                   # riscv-enhance-scan-worker (read-only audit/supplement)
+│   ├── scripts/                  # validate_enhanced_result.py (main-Agent gate)
+│   ├── tests/                    # fixtures + run_test.sh (smoke tests: positive + 11 negative injections)
+│   └── references/               # enhance_scan.md + protocol/ (frozen kb-scanner schema copies)
 ├── riscv-migrate/                # skill 2: entry migration + project-level verification
 │   ├── SKILL.md
 │   ├── agents/                   # planner / worker / reviewer / build-diagnoser
