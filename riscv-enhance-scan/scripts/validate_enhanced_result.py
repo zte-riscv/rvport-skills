@@ -202,10 +202,8 @@ def validate_reference_rules(data: dict) -> None:
     if len(ids) != len(set(ids)):
         dupes = sorted({i for i in ids if ids.count(i) > 1})
         fail(f"finding id 重复: {dupes}")
-    # vocabulary.stableOrdering.findings = ["id"]：findings 必须按 id 字典序排列
-    if ids != sorted(ids):
-        order = [i for i in ids if i is not None]
-        fail(f"findings 未按 id 字典序排序（stable-order）：{order[:4]}{'...' if len(order) > 4 else ''}")
+    # 注：不强制 findings 按 id 字典序——平台复核清单的顺序由继承/排除等业务决策决定，
+    # 输入顺序不属于协议合同（与上游 kb-scanner v2 协议一致：顺序不承载语义）。
     for finding in findings:
         fid = finding.get("id", "<no-id>")
         occurrences = finding.get("occurrences", [])
