@@ -14,9 +14,11 @@ vector extension) and verify the **functional correctness** of the ported code.
 > conventions**; other frameworks need an equivalent mapping to their own
 > subagent mechanisms.
 
-> This skill set focuses solely on **correctness** (builds pass + QEMU output
-> matches + test/coverage verification). It does not measure or optimize
-> performance.
+> This skill set focuses on **correctness** (builds pass + QEMU output
+> matches + test/coverage verification); the optional `riscv-optimize`
+> skill adds post-migration **performance analysis and optimization**
+> (llvm-mca static throughput analysis + dynamic instruction-count A/B
+> measurement, same-target scalar baseline only).
 
 ## Composition and Responsibilities
 
@@ -26,6 +28,7 @@ vector extension) and verify the **functional correctness** of the ported code.
 | 1.5 (optional) | **riscv-enhance-scan** | [`riscv-enhance-scan/`](riscv-enhance-scan/) | **AI enhancement of kb-scanner results (schemaVersion 2.0)**: audit each finding's conclusion against its raw evidence (verdict `not_needed` / `needs_migration` / `uncertain` / `scope_out` with per-verdict rationale), supplement semantically-level migration points the static rules miss (register-constraint inline asm, CPU-feature probes, TSO-dependent lock-free code, missing arch variants, …), and record quality issues as structured diagnostics. Consumes the kb-scanner v2 protocol (`scan-result.json`, read-only) and emits `scan-result-enhanced.json`; original findings' core fields stay untouched (review verdicts live in `extensions`). **Skippable — the v1 pipeline does not depend on it** | kb-scanner `scan-result.json` (read-only) → `scan-result-enhanced.json` passing schema + reference rules + enhancement rules |
 | 2 | **riscv-migrate** | [`riscv-migrate/`](riscv-migrate/) | Entry-level migration (2.x): plan grouping → necessity analysis → triage → migrate → knowledge-base verification → entry-level QEMU verification; **after all entries are DONE, automatically enters the project-level verification phase (3.x)**: full cross-compilation fixes + artifact-level QEMU comparison | `*_riscv` sources + entry states `TODO→START→DONE` + executable artifacts; artifacts build and QEMU output matches → migration complete, ready for verify |
 | 3 | **riscv-verify** | [`riscv-verify/`](riscv-verify/) | **Post-migration functional verification (4.x)**: probe the project's own benchmarks/test suites (reuse on hit, `BENCHMARK_HIT`); on miss (`BENCHMARK_MISS`), fall back to self-built original-arch vs RISC-V comparison tests; both paths run gcov coverage analysis (line coverage ≥70%) and produce a verification report | `<project_root>/test/<target>/{report.md,coverage.txt,run.log}` + test statistics + `marking` verdicts; all tests pass (failures closed-loop or explained as environmental) → verification concluded |
+| 4 (optional) | **riscv-optimize** | [`riscv-optimize/`](riscv-optimize/) | **Post-migration performance analysis and optimization**: enumerate hotspots → per-hotspot `llvm-mca` static analysis (parallel, one analyzer per hotspot) → A/B variant selection (intrinsic vs asm, LMUL variants) → batched correctness + instruction-count regression → record `perf` fields. Works standalone (hotspot list + compile flags) or consumes `scan_result.json` entries (schema-compatible `perf`/`marking`); **no wall-clock or cross-arch timing claims** | hotspot baseline metrics + bottlenecks + optimized sources + `perf` records (`optimize_result.json` or entry `perf`); every optimization round passes correctness regression + instruction-count regression |
 
 The three v1-pipeline skills **run in sequence but can also be invoked standalone** (when
 you only need one step, its entry prerequisites still apply):
@@ -36,6 +39,9 @@ riscv-scan ──scan_result.json──▶ riscv-migrate ──all entries DONE 
 
 kb-scanner ──scan-result.json──▶ riscv-enhance-scan ──scan-result-enhanced.json──▶ (independent v2 lane)
 (prerequisite: kb-scanner product)          (optional AI audit/supplement/refine)
+
+riscv-migrate (or any buildable RV project) ──▶ riscv-optimize ──▶ optimized sources + perf records
+(prerequisite: correctness verified)              (optional optimization lane)
 ```
 
 The **sole** state carrier between skills is `<project_root>/scan_result.json`:
@@ -70,12 +76,17 @@ riscv-skills/
 │   ├── scripts/                  # knowledge-base query (query.py), verify env setup
 │   ├── references/               # code_migrate.md, build_and_audit.md, etc.
 │   └── resources/                # toolchain/QEMU environment scripts
-└── riscv-verify/                 # skill 3: post-migration functional verification
-    ├── SKILL.md
-    ├── agents/                   # verify-runner
-    ├── scripts/                  # benchmark probing, verify env setup (delegates to migrate)
-    ├── references/               # verify_functional.md (probe checklist, fallback templates, report spec)
-    └── config.env.example
+├── riscv-verify/                 # skill 3: post-migration functional verification
+│   ├── SKILL.md
+│   ├── agents/                   # verify-runner
+│   ├── scripts/                  # benchmark probing, verify env setup (delegates to migrate)
+│   ├── references/               # verify_functional.md (probe checklist, fallback templates, report spec)
+│   └── config.env.example
+└── riscv-optimize/               # skill 4 (optional): post-migration performance optimization
+    ├── SKILL.md                  # workflow, public -mcpu model table, metrics system, perf schema
+    ├── agents/                   # riscv-asm-analyzer (per-hotspot llvm-mca analysis)
+    ├── scripts/                  # clean_asm_for_mca.sh (GCC -S output cleansing)
+    └── references/               # mca_guide.md + perf_measure.md; resources/ (llvm-mca installer, perf_cnt.h)
 ```
 
 Each skill directory is **self-contained** (scripts resolve paths relative to

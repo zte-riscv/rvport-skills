@@ -6,7 +6,7 @@
 
 > **宿主兼容性**：技能体（流程、门禁、协议）平台无关，任何能加载「SKILL.md + 脚本 + Subagent 定义」的 agent 框架均可移植使用；但 `agents/*.md` 的 frontmatter（`name` / `description` / `tools:` 字段）与任务包/返回令牌协议按 **Claude Code subagent 约定**书写，其他框架需按各自 Subagent 机制做等价映射。
 
-> 本技能组只关注**正确性**（构建通过 + QEMU 运行输出一致 + 用例/覆盖率验证），不做性能度量与优化。
+> 本技能组关注**正确性**（构建通过 + QEMU 运行输出一致 + 用例/覆盖率验证）；可选的 `riscv-optimize` 技能补上迁移后的**性能分析与优化**（llvm-mca 静态吞吐分析 + 动态指令数 A/B 度量，仅做同目标标量基线对比）。
 
 ## 组成与职责
 
@@ -16,6 +16,7 @@
 | 1.5（可选） | **riscv-enhance-scan** | [`riscv-enhance-scan/`](riscv-enhance-scan/) | **kb-scanner 结果（schemaVersion 2.0）的 AI 增强**：审核每条 finding 的 conclusion 是否被原始证据支撑（verdict `not_needed` / `needs_migration` / `uncertain` / `scope_out` + 逐条说明），补充静态规则覆盖不到的语义级迁移点（x86 寄存器约束内联汇编、CPU 特性探测、TSO 依赖无锁代码、缺失架构变体等），质量问题以结构化 diagnostics 记录。消费 kb-scanner v2 协议（`scan-result.json`，只读），产出 `scan-result-enhanced.json`；原 finding 核心字段不动（审核结论写 `extensions`）。**可跳过——v1 主流程不依赖本技能** | kb-scanner `scan-result.json`（只读）→ `scan-result-enhanced.json` 过 schema + 跨字段规则 + 增强附加规则 |
 | 2 | **riscv-migrate** | [`riscv-migrate/`](riscv-migrate/) | 条目级迁移（2.x）：规划分组 → 必要性分析 → 分流 → 迁移 → 知识库查证 → 条目级 QEMU 验证；**全条目 DONE 后自动进入工程级验证段（3.x）**：完整交叉编译修复 + 产物级 QEMU 对比 | `*_riscv` 源码 + 条目 `TODO→START→DONE` + 可执行产物；产物构建跑通、QEMU 输出一致 → 迁移完成，可进 verify |
 | 3 | **riscv-verify** | [`riscv-verify/`](riscv-verify/) | **迁移后功能验证（4.x）**：探测工程自带 benchmark/测试套件（命中即复用，`BENCHMARK_HIT`）；未命中（`BENCHMARK_MISS`）兜底自建原架构 vs RISC-V 对比测试；两条路径都做 gcov 覆盖率分析（行覆盖 ≥70%）并生成验证报告 | `<project_root>/test/<验证目标名>/{report.md,coverage.txt,run.log}` + 用例统计 + `marking` 验证结论；用例全过（失败已闭环或说明环境理由）→ 验证收口 |
+| 4（可选） | **riscv-optimize** | [`riscv-optimize/`](riscv-optimize/) | **迁移后性能分析与优化**：枚举热点 → 每热点一个分析 Subagent 并行做 llvm-mca 静态分析 → A/B 多方案择优（intrinsic vs asm、不同 LMUL）→ 按批正确性回归 + 指令数回归 → 记录 `perf` 字段。独立可用（给定热点清单 + 编译参数），也可消费 `scan_result.json` 条目（`perf`/`marking` schema 兼容）；**禁止 wall-clock 与跨架构时间比** | 热点基线指标 + 瓶颈 + 优化后源码 + `perf` 记录（`optimize_result.json` 或条目 `perf`）；每轮优化通过正确性回归 + 指令数回归 |
 
 v1 主流程三技能**串行衔接、也可独立调用**（用户只要其中一步时，仍须满足对应入口前置条件）；riscv-enhance-scan 是 kb-scanner v2 产物上的**独立可选支线**，与 v1 主流程互不依赖：
 
@@ -25,6 +26,9 @@ riscv-scan ──scan_result.json──▶ riscv-migrate ──全条目 DONE + 
 
 kb-scanner ──scan-result.json──▶ riscv-enhance-scan ──scan-result-enhanced.json──▶（独立 v2 支线）
 （前置：kb-scanner 产物）              （可选：AI 审核/补充/完善）
+
+riscv-migrate（或任何可编译的 RV 工程）──▶ riscv-optimize ──▶ 优化后源码 + perf 记录
+（前置：正确性已验证）                        （可选：性能优化支线）
 ```
 
 技能间的**唯一**状态衔接载体是 `<project_root>/scan_result.json`：状态字段语义、门禁链、回流路径、Subagent 返回令牌（冻结值）、共用自主运行条款，一律以 [`riscv-scan/references/scan_result_protocol.md`](riscv-scan/references/scan_result_protocol.md)（三技能内副本字节一致）为跨技能协议权威。
@@ -54,12 +58,17 @@ riscv-skills/
 │   ├── scripts/                  # 知识库查询(query.py)、验证环境准备
 │   ├── references/               # code_migrate.md、build_and_audit.md 等
 │   └── resources/                # 工具链/QEMU 环境脚本
-└── riscv-verify/                 # 技能 3：迁移后功能验证
+├── riscv-verify/                 # 技能 3：迁移后功能验证
     ├── SKILL.md
     ├── agents/                   # verify-runner
     ├── scripts/                  # benchmark 探测、验证环境准备（委托 migrate 部署）
     ├── references/               # verify_functional.md（探测清单、兜底模板、报告规范）
     └── config.env.example
+└── riscv-optimize/               # 技能 4（可选）：迁移后性能分析与优化
+    ├── SKILL.md                  # 流程、公版 -mcpu 模型表、度量体系、perf schema
+    ├── agents/                   # riscv-asm-analyzer（每热点一个 llvm-mca 分析）
+    ├── scripts/                  # clean_asm_for_mca.sh（GCC -S 输出清洗）
+    └── references/               # mca_guide.md + perf_measure.md；resources/（llvm-mca 安装脚本、perf_cnt.h）
 ```
 
 每个技能目录**自包含**（脚本用自相对路径解析，不依赖外部安装位置）。`${RISCV_SKILLS_ROOT}` 在文档中指技能目录的共同父目录，未设置时按相对目录结构自行解析。
