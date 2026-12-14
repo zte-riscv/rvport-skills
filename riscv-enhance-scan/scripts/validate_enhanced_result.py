@@ -202,10 +202,8 @@ def validate_reference_rules(data: dict) -> None:
     if len(ids) != len(set(ids)):
         dupes = sorted({i for i in ids if ids.count(i) > 1})
         fail(f"finding id 重复: {dupes}")
-    # vocabulary.stableOrdering.findings = ["id"]：findings 必须按 id 字典序排列
-    if ids != sorted(ids):
-        order = [i for i in ids if i is not None]
-        fail(f"findings 未按 id 字典序排序（stable-order）：{order[:4]}{'...' if len(order) > 4 else ''}")
+    # 注：不强制 findings 按 id 字典序——平台复核清单的顺序由继承/排除等业务决策决定，
+    # 输入顺序不属于协议合同（与上游 kb-scanner v2 协议一致：顺序不承载语义）。
     for finding in findings:
         fid = finding.get("id", "<no-id>")
         occurrences = finding.get("occurrences", [])
@@ -239,8 +237,10 @@ def validate_reference_rules(data: dict) -> None:
     for diag in data.get("diagnostics", []):
         if diag.get("count", 1) < 1:
             fail(f"diagnostic {diag.get('id')!r}: count 必须 ≥1")
-        if not diag.get("findingIds") and not diag.get("refs"):
-            fail(f"diagnostic {diag.get('id')!r}: 缺 findingIds 与 refs（至少一项关联）")
+        # 上游冻结协议（schema + reference rules）对 diagnostic 关联零强制：
+        # kb-scanner 真实产物存在 findingIds/refs 同时为空的合法条目
+        # （如 assessor.provisional / classifier.unknown-results 等项目级诊断）。
+        # 附加的"至少一项关联"属越权加严，会拒收合法上游产物——不再强制。
 
 
 def validate_static_scope(data: dict) -> None:
