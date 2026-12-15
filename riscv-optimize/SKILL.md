@@ -22,6 +22,40 @@ description: RISC-V（含 RVV 1.0）热点性能分析与优化技能：对迁�
 
 最低前置：迁移/改动的 RISC-V 源码可编译，正确性已验证（QEMU 或真实硬件输出一致）。**本技能不负责正确性验证本身**——每轮优化后的回归测试沿用既有测试程序，输出必须与优化前一致。
 
+## 平台运行模式（RvPort AI 迁移执行器）
+
+容器内存在 `/app/input/scan_result.json` 即进入平台模式（RvPort AI 迁移执行器工作区，RISC-V 性能优化第三步）。此时：
+
+### 工作区与读写边界
+
+| 路径 | 内容 | 读写 |
+| ---- | ---- | ---- |
+| `/app/input/scan_result.json` | 平台投影的 kb-scanner v2 产物（迁移后状态，含 DONE 条目与 `tier` 排序依据） | **只读** |
+| `/app/source/` | 迁移后的 RISC-V 源码快照（可编译，正确性已由构建验证收口） | **只读**（热点提取与回归编译在此树进行） |
+| `/app/output/optimize_result.json` | 增强结果唯一落点（§6.1 schema，独立模式形态） | 可写（主 Agent 专属） |
+| `/app/output/build/` | 交叉编译/llvm-mca/QEMU 回归的临时产物目录 | 可写 |
+
+### 平台模式特有条款
+
+- **衔接模式落地**：平台保证 `scan_result.json` 内存在 `status="DONE"` 条目（构建验证 PASS 是发起前置），热点枚举按 §输入与前置条件 的衔接模式执行——`tier`（缺省 warm）+ 既有 `perf` 排序；优化结论**写 `/app/output/optimize_result.json`**（不回写输入的 `perf` 字段——输入只读，回写由平台读取落盘产物后另行处理）。
+- **无交互对象**：正文的「向用户说明并停止」类条款按失败表执行。
+- **输入预检**：仍执行 `validate_enhanced_result.py` 同级的输入检查——检查 `scan_result.json` 可解析、`schemaVersion` 为 2.0、存在 `status="DONE"` 条目；失败 → `FAIL: INPUT_INVALID`。
+- **llvm-mca 安装**：执行器镜像已预装 llvm-mca（构建期 `apt install llvm-22` 或镜像层预置，`LLVM_MCA_URL` 覆盖路径同样生效）；主 Agent 仍需 `llvm-mca --version` 验证 ≥ 22 与 `--mcpu=help` 包含目标 CPU。镜像内缺失时按失败表返回 `FAIL: INTERNAL_ERROR`（容器禁网，§2 的公网下载不可用，不得尝试）。
+- **正确性回归基线**：平台在 `/app/input/` 附带构建验证已通过的测试程序清单（`scan_result.json` 的条目 `verify` 证据）；回归沿用同一组测试，输出必须与优化前一致。QEMU 用户态模拟可用（镜像含 qemu-riscv64）；TCG insn plugin 探测失败时按 perf_measure §3.2 退回 `rdinstret` 差分。
+- **stdout 单行合同**（最后一行）：全部完成（含兜底退出）→ `DONE`；前置不满足或内部失败 → `FAIL: <原因码>`。正文其他摘要输出照常给出（stdout 非末行）。
+- **Subagent 派发**：执行器镜像 pi ≥ 1.10 且已安装 pi-subagents 扩展——Analyzer 子代理按正文建议并发 ≤ 4 派发；无并发条件时（扩展缺失/版本不足）退回主 Agent 逐热点顺序亲为，处理完一个热点再开下一个。
+
+### 平台模式失败表
+
+| 发现位置 | 处置 | 出口 |
+| -------- | ---- | ---- |
+| `/app/input/scan_result.json` 缺失/不可读/无 DONE 条目 | 不代跑 | `FAIL: INPUT_MISSING` / `FAIL: INPUT_INVALID` |
+| llvm-mca 缺失或版本 < 22（容器禁网不得尝试下载） | 如实报告 | `FAIL: INTERNAL_ERROR` |
+| 全部热点连续 2 轮门禁不过且兜底退出 | 兜底产出照常写（§5 收敛兜底） | `DONE`（`conclusion` 写明收益收敛） |
+| 输出超限或写失败 | 终检不通过 | `FAIL: OUTPUT_LIMIT_EXCEEDED` |
+| 其余内部错误 | 如实报告 | `FAIL: INTERNAL_ERROR` |
+
+
 ## 度量体系（三级，口径权威见 references/perf_measure.md）
 
 | 级别 | 手段 | 环境 | 决定性 | 用途 |
