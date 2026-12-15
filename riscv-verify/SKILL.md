@@ -73,9 +73,11 @@ description: RISC-V 迁移第三步（功能验证收口）。前置=riscv-migra
 - **编译参数（平台口径，冻结）**：`-march=rv64gcv -mabi=lp64d`、QEMU `-cpu max,vlen=256`；实际取值如实记录 `report.md` 第 2 节；
 - 「自主运行原则」表中「gcov/lcov 缺失→自主安装」与「工具链/QEMU 不存在→自主调用 prepare_verify_env.sh」两条在平台模式下分别替换为「gcov 原始输出兜底」与「按上方前置条件表输出 FAIL」。
 
-### 零 Subagent
+### Subagent 派发（平台模式裁定）
 
-执行器镜像未安装 Subagent 扩展：平台模式**不派发** verify-runner——验证目标 ≤2 个时主 Agent 亲为（正文默认）；>2 个时**逐目标顺序亲为**，不并发。verify-runner 的任务包与返回协议保留为文档参考；主 Agent 按同一验收标准自检（用例统计 + 输出基线 + `coverage.txt` 三类证据核验条款不变）。
+执行器镜像 pi ≥ 1.10 且已安装 pi-subagents 扩展：平台模式按正文规则**派发 verify-runner**（多目标时并发，沿用正文的并发上限建议），主 Agent 收集结果并按同一验收标准核验（用例统计 + 输出基线 + `coverage.txt` 三类证据核验条款不变）。verify-runner 的任务包与返回协议见 `agents/`。
+
+降级：执行器镜像未安装 Subagent 扩展或 pi < 1.2 时，平台模式**不派发**——验证目标 ≤2 个时主 Agent 亲为（正文默认）；>2 个时**逐目标顺序亲为**，不并发；验收标准自检条款不变。
 
 ### 失败分流边界（平台裁定）
 
