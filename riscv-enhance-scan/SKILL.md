@@ -58,7 +58,9 @@ description: RISC-V 迁移可选增强步（1.5）：对 kb-scanner（schemaVers
 
 ### Subagent 派发（平台模式裁定）
 
-执行器镜像未安装 Subagent 扩展（pi 0.73 原生工具集无 task 派发）：平台模式**不派发** worker——主 Agent 按正文同一分块规则**逐块顺序亲为**（审核按 finding id 顺序切片；补充按维度两批顺序执行），每块处理时**自任该块 worker 角色**（按 `agents/riscv-enhance-scan-worker.md` 的任务包协议与验收标准执行），处理完一块再开下一块。worker 的任务包与返回协议保留为文档参考；主 Agent 复核抽查时**必须重开证据原文逐行比对**，不得凭本会话记忆采纳自己的 verdict（防自审自判）。
+执行器镜像 pi ≥ 1.10 且已安装 pi-subagents 扩展：平台模式按正文同一分块规则**派发 worker**（审核按 finding id 顺序切片；补充按维度两批执行，并发 ≤ 4），主 Agent 收集结果、核验任务包验收标准并合并代码修改。worker 的任务包与返回协议见 `agents/riscv-enhance-scan-worker.md`。主 Agent 复核抽查时**必须重开证据原文逐行比对**，不得凭本会话记忆采纳 worker 的 verdict（防自审自判）。
+
+降级：执行器镜像未安装 Subagent 扩展或 pi < 1.2 时，平台模式**不派发**——主 Agent 按同一分块规则**逐块顺序亲为**（每块处理时自任该块 worker 角色），处理完一块再开下一块；复核抽查的原文比对条款不变。
 
 ### 平台模式失败表
 

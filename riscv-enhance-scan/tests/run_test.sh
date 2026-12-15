@@ -102,8 +102,8 @@ cases = [
          0, {**m["findings"][0], "id": "enh-arch_probe/src/cpu.c-L17-cpuid_vendor"})),
     ("finding id 重复",
      lambda m: m["findings"].__setitem__(1, {**m["findings"][1], "id": m["findings"][0]["id"]})),
-    ("findings 未按 id 字典序排序（stable-order）",
-     lambda m: m.__setitem__("findings", list(reversed(m["findings"])))),
+    # （findings 字典序门禁已移除：顺序不承载协议语义，不再作为负向用例。
+    #   对应正向用例见第 4 段「乱序 findings 应被接受」。）
     ("非 code step 伪造 source",
      lambda m: m["findings"][0]["evidenceChain"]["steps"][0].__setitem__(
          "kind", "knowledge_match")),
@@ -148,6 +148,26 @@ if [ "$NEG" -eq 0 ]; then
     echo "  全部负向用例拦截成功"
 else
     echo "  存在漏检"; exit 1
+fi
+
+echo "== 4. 顺序自由（findings 乱序应被接受）=="
+# 门禁已移除：顺序不承载协议语义（平台复核清单顺序由业务决策决定）。
+if python3 - "$V" "$ORIG" "$ENH" <<'PYEOF'
+import copy, json, subprocess, sys
+from pathlib import Path
+V, orig_p, enh_p = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+m = json.loads(enh_p.read_text(encoding="utf-8"))
+m["findings"] = list(reversed(m["findings"]))
+tmp = Path("/tmp") / "order-free-enhanced.json"
+tmp.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
+r = subprocess.run(["python3", V, "--original", str(orig_p), "--expect-enhanced", str(tmp)],
+                   capture_output=True, text=True)
+sys.exit(0 if r.returncode == 0 else 1)
+PYEOF
+then
+    echo "  PASS：乱序 enhanced 通过（顺序不承载语义）"
+else
+    echo "  FAIL：乱序 enhanced 被拒（字典序门禁回归？）"; exit 1
 fi
 
 echo "== 冒烟测试全部通过 =="
