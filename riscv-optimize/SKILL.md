@@ -190,6 +190,16 @@ llvm-mca -mtriple=riscv64-unknown-linux-gnu -mcpu=<cpu> -mattr=+v --bottleneck-a
 - **只读分析**：不修改源码；只返回结构化分析（基线指标 / 瓶颈 / 建议 / `suggested_conclusion`），优化由主 Agent 汇总择优后统一实施。
 - 不直接写结果记录；不直接向用户提问（缺信息返回 `BLOCKED`）。
 - 证据必须可验证：所有性能指标附 llvm-mca 原始输出或关键摘要。
+- **调用格式（pi ≥ 1.10，必须严格遵守）**：`subagent` 工具不接受顶层 `workflow` 字段——并行派发直接传 `args.tasks` 数组：
+
+```
+subagent({ args: { tasks: [
+  { agent: "riscv-asm-analyzer", task: "<热点1分析指令>", cwd: "<work/tasks/hot1>", label: "analyze <hot1>" },
+  { agent: "riscv-asm-analyzer", task: "<热点2分析指令>", cwd: "<work/tasks/hot2>", label: "analyze <hot2>" }
+] } })
+```
+
+禁止形态：`subagent({ workflow: "parallel", ... })`（顶层 `workflow` 字段会被工具拒绝并报 "unsupported fields"，子代理不会被启动）。
 
 ## 目录结构
 
